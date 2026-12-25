@@ -1,0 +1,56 @@
+package com.shieldguard.app.security
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import java.security.MessageDigest
+
+data class InstalledApp(
+    val label: String,
+    val packageName: String,
+    val versionName: String,
+    val isSystemApp: Boolean,
+    val signerSha256: String?,
+    val requestedPermissions: List<String>,
+    val risk: AppRisk
+)
+
+class InstalledAppScanner(private val context: Context) {
+    @Suppress("DEPRECATION")
+    fun scan(): List<InstalledApp> {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= 33) {
+            PackageManager.PackageInfoFlags.of(
+                (PackageManager.GET_PERMISSIONS or PackageManager.GET_SIGNING_CERTIFICATES).toLong()
+            )
+        } else {
+            PackageManager.GET_PERMISSIONS or
+                if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+                else PackageManager.GET_SIGNATURES
+        }
+        return pm.getInstalledPackages(flags).mapNotNull { info ->
+            val appInfo = info.applicationInfo ?: return@mapNotNull null
+            val permissions = info.requestedPermissions.orEmpty().toList()
+            val certificates = if (Build.VERSION.SDK_INT >= 28) {
+                info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }
+            } else {
+                info.signatures?.map { it.toByteArray() }
+            }.orEmpty()
+            val signer = certificates.firstOrNull()?.let(::sha256)
+            InstalledApp(
+                label = runCatching { pm.getApplicationLabel(appInfo).toString() }
+                    .getOrDefault(info.packageName),
+                packageName = info.packageName,
+                versionName = info.versionName ?: "Unknown",
+                isSystemApp = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0,
+                signerSha256 = signer,
+                requestedPermissions = permissions,
+                risk = AppRiskAnalyzer.analyze(permissions)
+            )
+        }.sortedWith(compareByDescending<InstalledApp> { it.risk.score }.thenBy { it.label.lowercase() })
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { byte -> "%02X".format(byte) }
+}

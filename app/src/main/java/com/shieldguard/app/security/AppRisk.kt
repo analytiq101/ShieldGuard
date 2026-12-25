@@ -1,0 +1,48 @@
+package com.shieldguard.app.security
+
+enum class RiskLevel { LOW, MODERATE, HIGH }
+data class AppRisk(val level: RiskLevel, val score: Int, val indicators: List<String>)
+
+object AppRiskAnalyzer {
+    private val sensitivePermissions = linkedMapOf(
+        "android.permission.READ_SMS" to "Can read SMS messages",
+        "android.permission.RECEIVE_SMS" to "Can receive SMS messages",
+        "android.permission.SEND_SMS" to "Can send SMS messages",
+        "android.permission.READ_CONTACTS" to "Can read contacts",
+        "android.permission.READ_CALL_LOG" to "Can read call history",
+        "android.permission.RECORD_AUDIO" to "Can record audio",
+        "android.permission.CAMERA" to "Can access the camera",
+        "android.permission.ACCESS_FINE_LOCATION" to "Can access precise location",
+        "android.permission.ACCESS_BACKGROUND_LOCATION" to "Can access location in background",
+        "android.permission.REQUEST_INSTALL_PACKAGES" to "Can request installation of other apps",
+        "android.permission.SYSTEM_ALERT_WINDOW" to "Can draw over other apps"
+    )
+
+    fun analyze(requestedPermissions: Collection<String>): AppRisk {
+        val matches = requestedPermissions.toSet().intersect(sensitivePermissions.keys)
+        val indicators = matches.mapNotNull(sensitivePermissions::get).toMutableList()
+        val hasSms = matches.any { it in setOf(
+            "android.permission.READ_SMS",
+            "android.permission.RECEIVE_SMS",
+            "android.permission.SEND_SMS"
+        ) }
+        val hasOverlay = "android.permission.SYSTEM_ALERT_WINDOW" in matches
+        val hasInstall = "android.permission.REQUEST_INSTALL_PACKAGES" in matches
+        var score = matches.size * 8
+        if (hasSms && hasOverlay) {
+            score += 18
+            indicators += "SMS access combined with overlay capability deserves review"
+        }
+        if (hasInstall && hasOverlay) {
+            score += 12
+            indicators += "Overlay plus app-install capability deserves review"
+        }
+        score = score.coerceAtMost(100)
+        val level = when {
+            score >= 55 -> RiskLevel.HIGH
+            score >= 20 -> RiskLevel.MODERATE
+            else -> RiskLevel.LOW
+        }
+        return AppRisk(level, score, indicators.distinct())
+    }
+}

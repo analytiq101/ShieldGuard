@@ -1,0 +1,116 @@
+package com.shieldguard.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.shieldguard.app.security.InstalledApp
+import com.shieldguard.app.security.InstalledAppScanner
+import com.shieldguard.app.security.RiskLevel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    ShieldGuardHome()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShieldGuardHome() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanned by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("ShieldGuard", style = MaterialTheme.typography.headlineLarge)
+        Text("Private, on-device security checks", style = MaterialTheme.typography.titleMedium)
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Installed-app security advisor", style = MaterialTheme.typography.titleLarge)
+                Text("Review requested permissions and signing-certificate fingerprints. Analysis stays on this device.")
+                Text(if (BuildConfig.HYBRID_UPDATES_AVAILABLE)
+                    "Hybrid build • scanning is offline; online updates are not yet implemented."
+                else "Offline build • no network permission.")
+                Button(
+                    onClick = {
+                        if (!scanning) {
+                            scanning = true
+                            error = null
+                            scope.launch {
+                                try {
+                                    apps = withContext(Dispatchers.IO) { InstalledAppScanner(context).scan() }
+                                    scanned = true
+                                } catch (t: Exception) {
+                                    error = t.message ?: "Unable to scan installed apps."
+                                } finally {
+                                    scanning = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !scanning,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (scanning) "Scanning…" else "Scan installed apps") }
+            }
+        }
+        if (scanning) CircularProgressIndicator()
+        error?.let { Text("Scan error: " + it, color = MaterialTheme.colorScheme.error) }
+        if (scanned) {
+            Text(apps.size.toString() + " apps inspected", style = MaterialTheme.typography.titleMedium)
+            Text("Permission indicators are not proof of malicious behavior.")
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(apps, key = { it.packageName }) { app -> AppResultCard(app) }
+            }
+        } else {
+            Text("No scan has been run yet.")
+        }
+    }
+}
+
+@Composable
+private fun AppResultCard(app: InstalledApp) {
+    val riskLabel = when (app.risk.level) {
+        RiskLevel.LOW -> "LOW"
+        RiskLevel.MODERATE -> "REVIEW"
+        RiskLevel.HIGH -> "HIGH REVIEW"
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(app.label, style = MaterialTheme.typography.titleMedium)
+                Text(riskLabel + " • " + app.risk.score + "/100")
+            }
+            Text(app.packageName, style = MaterialTheme.typography.bodySmall)
+            Text("Version: " + app.versionName + " • " + if (app.isSystemApp) "System" else "User" + " app")
+            Text("Sensitive permission indicators: " + app.risk.indicators.size)
+            app.risk.indicators.take(4).forEach {
+                Text("• " + it, style = MaterialTheme.typography.bodySmall)
+            }
+            app.signerSha256?.let {
+                Text("Signer SHA-256: " + it.take(24) + "…", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
