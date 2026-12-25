@@ -58,6 +58,7 @@ private fun ShieldGuardHome() {
     var urlAssessment by remember { mutableStateOf<com.shieldguard.app.security.UrlRiskAssessment?>(null) }
     var networkSnapshot by remember { mutableStateOf<com.shieldguard.app.security.NetworkSnapshot?>(null) }
     var networkChecked by remember { mutableStateOf(false) }
+    var privacyStatus by remember { mutableStateOf<String?>(null) }
 
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -237,6 +238,44 @@ private fun ShieldGuardHome() {
             }
         }
 
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Privacy and local data", style = MaterialTheme.typography.titleLarge)
+                Text("Installed-app and URL results stay in memory only. APK inspection uses a temporary file that is deleted when inspection finishes.")
+                Button(
+                    onClick = {
+                        val cleanup = runCatching {
+                            com.shieldguard.app.security.LocalDataManager.clearInspectionCache(context.cacheDir)
+                        }
+                        apps = emptyList()
+                        scanned = false
+                        scanning = false
+                        error = null
+                        apkResult = null
+                        apkError = null
+                        urlInput = ""
+                        urlAssessment = null
+                        networkSnapshot = null
+                        networkChecked = false
+                        privacyStatus = when {
+                            cleanup.isFailure -> "On-screen results cleared; temporary-file cleanup could not be fully verified."
+                            cleanup.getOrThrow().success -> "On-screen results cleared. Removed " +
+                                cleanup.getOrThrow().deletedFiles + " temporary file(s)."
+                            else -> "On-screen results cleared; some temporary files could not be removed."
+                        }
+                    },
+                    enabled = !scanning && !apkScanning,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Clear local results and inspection files") }
+                privacyStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                Text(
+                    "This only clears ShieldGuard's current results and its dedicated APK-inspection cache. It cannot clear data or permissions belonging to other apps.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+
         if (scanning) CircularProgressIndicator()
         error?.let { Text("Scan error: " + it, color = MaterialTheme.colorScheme.error) }
         if (scanned) {
@@ -294,7 +333,7 @@ private class ApkInspector(private val context: Context) {
     }
 
     fun inspect(uri: Uri): ApkInspection {
-        val tempApk = File.createTempFile("shieldguard-inspect-", ".apk", context.cacheDir)
+        val tempApk = com.shieldguard.app.security.LocalDataManager.createInspectionTempFile(context.cacheDir)
         try {
             var copied = 0L
             context.contentResolver.openInputStream(uri)?.use { input ->
