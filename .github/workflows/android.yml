@@ -24,9 +24,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
@@ -39,7 +39,7 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/37.0.0/aapt"
           echo "Android SDK platform 37.2 and Build Tools 37.0.0 are available."
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           gradle-version: '9.8.1'
           cache-provider: basic
@@ -53,6 +53,31 @@ jobs:
             assembleOfflineDebug assembleHybridDebug \
             assembleOfflineRelease assembleHybridRelease \
             --stacktrace
+      - name: Generate SPDX software bill of materials
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: shieldguard-sbom.spdx.json
+          artifact-name: ShieldGuard-SPDX-SBOM
+          dependency-snapshot: false
+          upload-artifact: true
+          upload-artifact-retention: 14
+          upload-release-assets: false
+      - name: Validate generated SPDX document
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("shieldguard-sbom.spdx.json")
+          document = json.loads(path.read_text(encoding="utf-8"))
+          if not str(document.get("spdxVersion", "")).startswith("SPDX-2."):
+              raise SystemExit("SBOM is missing a supported SPDX version")
+          if not isinstance(document.get("packages"), list):
+              raise SystemExit("SBOM package inventory is missing")
+          print(f"Validated SPDX document with {len(document['packages'])} package entries.")
+          PY
       - name: Verify offline APKs have no INTERNET permission
         shell: bash
         run: |
@@ -86,7 +111,7 @@ jobs:
           fi
       - name: Upload lint diagnostics when validation fails
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ShieldGuard-lint-diagnostics
           if-no-files-found: warn
@@ -95,7 +120,7 @@ jobs:
             app/build/reports/lint-results-*.sarif
             app/build/reports/lint-results-*.xml
       - name: Upload APKs and test reports
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ShieldGuard-0.1.0-debug-and-release-apks
           if-no-files-found: error

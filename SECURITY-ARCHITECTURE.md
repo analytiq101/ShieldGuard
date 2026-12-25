@@ -10,8 +10,10 @@
 | APK inspection | User-selected APK, bounded copy to app cache, isolated permissionless ZIP preflight over a read-only descriptor, path/size/ratio/CRC checks, basic manifest/DEX/ELF headers, package metadata and complete current signer-set fingerprint | Structural preflight only; no YARA rules, DEX semantic analysis, native code analysis, or malware verdict. |
 | URL protection | Local HTTP(S) validation, suspicious-pattern scoring, exact URL hashes from the local signed feed | No DNS, redirects, live reputation, page-content inspection, or guarantee that a low-risk URL is safe. |
 | Network posture | Android active-network capabilities, validation, captive portal, metering and VPN transport indicators | Does not inspect router encryption, router firmware, nearby devices, packet contents, or ISP traffic. ShieldGuard does not provide a VPN. |
-| Local data cleanup | Clears transient screen state and ShieldGuard-owned APK inspection files; backup and device-transfer backup disabled | Cannot delete other apps' data or revoke their permissions. Security event log is separately retained and bounded. |\n| Security event log | App-private append-only event categories and timestamps, HMAC-SHA256 chain using a non-exportable Android Keystore key, strict record/file limits, integrity checks before append/read | No identifiers, URLs, file names, permission lists, or scan details. Detects edits/reordering and whole-file deletion while key remains; cannot prove valid-tail truncation or resist a fully compromised OS. Fills closed at 512 events / 256 KiB; no silent rotation. |
+| Local data cleanup | Clears transient screen state and ShieldGuard-owned APK inspection files; backup and device-transfer backup disabled | Cannot delete other apps' data or revoke their permissions. Security event log is separately retained and bounded. |
+| Security event log | App-private append-only event categories and timestamps, HMAC-SHA256 chain using a non-exportable Android Keystore key, strict record/file limits, integrity checks before append/read | No identifiers, URLs, file names, permission lists, or scan details. Detects edits/reordering and whole-file deletion while key remains; cannot prove valid-tail truncation or resist a fully compromised OS. Fails closed at 512 events / 256 KiB; no silent rotation. |
 | Threat feed | P-256 ECDSA signature verification, SHA-256 payload digest, bounded envelope and decompression, schema validation, pinned public key, manual opt-in HTTPS update, atomic file replacement | Production signing secret must remain only in protected GitHub Actions secrets. Feed source and update endpoint remain external dependencies. |
+| Build supply chain | CI actions pinned to verified immutable commit SHAs; weekly free Dependabot checks for Gradle and GitHub Actions; SPDX JSON SBOM generated and uploaded as a 14-day CI artifact | SBOM is an inventory aid, not proof of vulnerability-free dependencies or reproducible builds. Review Dependabot PRs and validate upgrades through the full CI gates. |
 
 ## Security work included in the current hardening batch
 
@@ -57,10 +59,15 @@
 - Never delete or modify another installed app automatically. Explain Android platform limitations and require user action for uninstall/permission changes. Quarantine must never be presented as proof a file is malicious or as an automatic antivirus response.
 
 ### Batch G — security logging and release assurance (critical)
-- **Implemented in this batch:** app-private, bounded HMAC-SHA256 chained event log backed by an Android Keystore key. Only fixed event categories and timestamps are recorded; no URL, app, file, permission, or scan metadata is retained. Integrity is verified before reads/appends. The log fails closed at 512 events / 256 KiB rather than silently rotating. It detects record modification/reordering and whole-file deletion while the key remains, but app-private storage cannot prove that a valid tail was truncated.
+- **Implemented:** app-private, bounded HMAC-SHA256 chained event log backed by an Android Keystore key. Only fixed event categories and timestamps are recorded; no URL, app, file, permission, or scan metadata is retained. Integrity is verified before reads/appends. The log fails closed at 512 events / 256 KiB rather than silently rotating. It detects record modification/reordering and whole-file deletion while the key remains, but app-private storage cannot prove that a valid tail was truncated.
 - Generate an SBOM, audit dependencies, pin action references where practical, and protect signing secrets with least privilege.
 - Verify offline APKs contain no INTERNET permission and hybrid APKs contain only the intended network permission.
 - Treat reproducible builds as one control, not proof of a secure build.
+
+### Batch H — supply-chain visibility (in CI validation)
+- CI actions use immutable commit SHA references, with human-readable upstream version comments.
+- Dependabot checks Gradle and GitHub Actions weekly; generated update PRs remain subject to the same Android tests, lint, offline/hybrid manifest checks, and release builds.
+- CI generates an SPDX JSON SBOM, validates the SPDX document structure, and uploads it as a separate 14-day artifact. Dependency snapshot publication is disabled.
 
 ## Explicitly deferred or excluded
 
@@ -80,8 +87,7 @@ A feature is not complete because code compiles. Each batch needs:
 - resource and performance measurements for parsers and native engines;
 - a human-readable record of what was tested and what remains unverified.
 
-**Current status (2026-12-26):** CI #40 passed parser type correction, #41 passed strict ZIP general-purpose flag validation, and #42 passed complete signer-set fingerprinting plus detection of a previously known signer becoming unavailable. Each run completed Android tests, lint, all build variants, offline INTERNET-permission checks, and artifact uploads. The current grouped event-log batch is pending CI validation. YARA-X is not implemented.
-
+**Current status (2026-12-26):** CI #40 passed parser type correction, #41 passed strict ZIP general-purpose flag validation, #42 passed complete signer-set fingerprinting plus detection of a previously known signer becoming unavailable, and #44 passed the security event-log batch. CI #44 completed Android unit tests, lint, all build variants, offline INTERNET-permission checks, and APK/test-report artifact uploads. The supply-chain batch (immutable action pins, Dependabot, and SPDX SBOM) is committed separately and awaits its own CI run. YARA-X is not implemented.
 
 ## Implementation checkpoint — Batch B
 
@@ -89,13 +95,11 @@ The bounded APK archive preflight is now implemented in `ApkArchiveParser`, `Apk
 
 CI #40 and #41 subsequently passed the Android test, lint, build-variant, offline-manifest, and artifact-upload gates. The ZIP flag hardening in #41 is therefore validated. YARA-X remains deferred pending a native Android compatibility and resource-cost proof; no malware-detection claim is made.
 
-
 ## Implementation checkpoint — Batch D
 
 Installed-app scans now compare a privacy-minimal snapshot with the previous explicit scan. The baseline stores package identity, version name, signer SHA-256, requested permissions, runtime grants, and active special access in app-private SharedPreferences. Android backup is disabled for the application. The UI reports added/removed apps and security-relevant changes without assigning malware labels. A first scan creates the baseline and does not incorrectly label every installed app as newly installed.
 
 Pure unit tests cover first baseline, unchanged inventory, app install/removal, signer changes, a previously known signer becoming unavailable, newly requested permissions, newly granted runtime permissions, active special access, and version changes. CI #42 passed the complete signer-set enhancement, including order-independent multi-signer aggregation and the unavailable-signer warning.
-
 
 ## Implementation checkpoint — Batch G event logging
 
