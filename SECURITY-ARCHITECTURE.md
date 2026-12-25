@@ -1,0 +1,81 @@
+# ShieldGuard security architecture and implementation register
+
+**Scope:** Free-first Android security toolkit. Offline scanning is the default; optional threat-intelligence updates are explicit opt-in. VPN, Accessibility Service, advertising, analytics, user accounts, and paid dependencies are out of scope.
+
+## Current verified implementation inventory
+
+| Area | Current implementation | Boundary / remaining work |
+|---|---|---|
+| Installed-app review | Package inventory, runtime permission grant flags, selected AppOps special-access checks, signer SHA-256 fingerprint, heuristic risk indicators | Advisory only; not a malware verdict. Package visibility uses restricted `QUERY_ALL_PACKAGES` and needs Play policy approval if distributed through Google Play. |
+| APK inspection | User-selected APK, bounded copy to app cache, package/version/SDK/permission metadata and signer fingerprint; temporary file deletion | Metadata-only. No DEX/native-library scanning, YARA rules, manifest semantic analysis, or isolated parser yet. |
+| URL protection | Local HTTP(S) validation, suspicious-pattern scoring, exact URL hashes from the local signed feed | No DNS, redirects, live reputation, page-content inspection, or guarantee that a low-risk URL is safe. |
+| Network posture | Android active-network capabilities, validation, captive portal, metering and VPN transport indicators | Does not inspect router encryption, router firmware, nearby devices, packet contents, or ISP traffic. ShieldGuard does not provide a VPN. |
+| Local data cleanup | Clears transient screen state and ShieldGuard-owned APK inspection files; backup and device-transfer backup disabled | Cannot delete other apps' data or revoke their permissions. |
+| Threat feed | P-256 ECDSA signature verification, SHA-256 payload digest, bounded envelope and decompression, schema validation, pinned public key, manual opt-in HTTPS update, atomic file replacement | Production signing secret must remain only in protected GitHub Actions secrets. Feed source and update endpoint remain external dependencies. |
+
+## Security work included in the current hardening batch
+
+1. The publisher must not trust an existing feed's version or indicators until its payload digest, ECDSA signature, gzip payload, schema, timestamp, hash format, and size limits have been checked.
+2. The publishing key must match the public key pinned in the Android app. A mismatched secret must fail closed rather than publish a feed the app cannot verify.
+3. URL feed matching must remain aligned with the publisher's canonicalization rules. Tests cover default ports, case normalization, fragments, queries, and user-info rejection.
+4. CI must run the publisher's unit tests as part of the normal Android validation workflow.
+
+## Approved Sentinel concepts and staged implementation plan
+
+### Batch A — signed intelligence and feed lifecycle (critical)
+- Keep P-256 ECDSA and SHA-256 verification with a public key pinned in the APK.
+- Verify the currently published envelope before trusting its version or using it as the last-known-good state.
+- Keep bounded network reads, bounded gzip expansion, strict schema checks, HTTPS-only fixed endpoint, redirect rejection, opt-in/manual update, atomic replacement, and rollback rejection.
+- Define key rotation as an explicit migration. Do not silently replace the pinned key or store private signing material in the repository or APK.
+
+### Batch B — safer APK/file analysis boundary (critical)
+- Keep Android's package metadata inspection separate from hostile file parsing.
+- Introduce a dedicated parser boundary with no Android permissions, read-only input, strict file descriptors, process/memory/time limits, and bounded ZIP entry count, nesting, decompression ratio, and total expanded bytes.
+- Do not add broad storage access merely to scan files. Use the Storage Access Framework and user-selected files first.
+- Ensure parser crashes/timeouts become safe scan errors and never crash the main UI process.
+
+### Batch C — structural detection (critical, compatibility-gated)
+- Evaluate YARA-X for APK/DEX/ELF structural indicators after the parser boundary exists.
+- Validate Android ABI support, native build toolchain, APK size, memory use, scan latency, licensing, and rule-update provenance before integrating it.
+- Treat compiled rules as trusted code-like input: accept only authenticated rules from the controlled publisher, or compile reviewed source locally. Never deserialize arbitrary downloaded compiled rules.
+- Add deterministic positive/negative fixture tests and measure false positives before enabling blocking actions.
+
+### Batch D — app behaviour and permission changes (high)
+- Persist privacy-minimal app snapshots: package identity, signer digest, version, requested permissions, runtime grants, and selected special access.
+- Compare snapshots and explain newly added permissions or changed signers. Do not label an app malicious solely because it requests a sensitive permission.
+- Keep scores explainable and testable; avoid opaque ML scores.
+
+### Batch E — indicator database and provenance (high)
+- Consider a compact local indicator schema with source, confidence, first-seen/last-seen, expiry, and provenance.
+- Add STIX 2 interoperability only if it provides measurable value without bloating the mobile parser.
+- Enforce indicator count, size, expiry, duplicate, and schema limits before committing a feed update.
+
+### Batch F — quarantine and remediation (high, user-confirmed)
+- Add app-private quarantine for user-selected files only, with hashes, metadata, safe restore, and explicit confirmation.
+- Never delete or modify another installed app automatically. Explain Android platform limitations and require user action for uninstall/permission changes.
+
+### Batch G — security logging and release assurance (critical)
+- Keep a privacy-preserving, bounded, tamper-evident local event log; do not log URLs containing credentials or personal query strings.
+- Generate an SBOM, audit dependencies, pin action references where practical, and protect signing secrets with least privilege.
+- Verify offline APKs contain no INTERNET permission and hybrid APKs contain only the intended network permission.
+- Treat reproducible builds as one control, not proof of a secure build.
+
+## Explicitly deferred or excluded
+
+- VPN/firewall packet interception: excluded by product scope.
+- Accessibility Service, root-only controls, silent permission changes, and broad all-files access: excluded unless a separately justified core requirement emerges.
+- On-device ML/zero-day classifier: deferred until a representative labelled dataset, evaluation protocol, false-positive/recall measurements, and device-cost measurements exist.
+- Deepfake/audio analysis, AI copilot, rule editor, post-quantum signatures, and unrelated feature expansion: deferred.
+- Third-party browser extensions and bundled third-party filter lists: not part of ShieldGuard.
+
+## Release gates
+
+A feature is not complete because code compiles. Each batch needs:
+- focused unit tests for malformed, boundary, and adversarial inputs;
+- Android build and lint for offline and hybrid variants;
+- offline manifest check proving no INTERNET permission;
+- release-variant validation separately from debug;
+- resource and performance measurements for parsers and native engines;
+- a human-readable record of what was tested and what remains unverified.
+
+**Current status:** Batch A hardening changes are committed to `fix/android-ci-toolchain`. CI verification for the new commits is pending; do not treat them as passed until the workflow reports success. YARA-X and the isolated parser are not yet implemented.
