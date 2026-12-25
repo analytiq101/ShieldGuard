@@ -52,6 +52,8 @@ private fun ShieldGuardHome() {
     var apkResult by remember { mutableStateOf<ApkInspection?>(null) }
     var apkScanning by remember { mutableStateOf(false) }
     var apkError by remember { mutableStateOf<String?>(null) }
+    var urlInput by remember { mutableStateOf("") }
+    var urlAssessment by remember { mutableStateOf<com.shieldguard.app.security.UrlRiskAssessment?>(null) }
 
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -134,6 +136,48 @@ private fun ShieldGuardHome() {
                     }
                     Text("Important: metadata inspection does not prove that an APK is safe or malware-free.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Offline website risk check", style = MaterialTheme.typography.titleLarge)
+                Text("Check a URL locally for suspicious patterns. No website is opened and no data is sent.")
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it; urlAssessment = null },
+                    label = { Text("Website URL") },
+                    placeholder = { Text("https://example.com") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = { urlAssessment = com.shieldguard.app.security.UrlRiskAnalyzer.analyze(urlInput) },
+                    enabled = urlInput.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Check URL on this device") }
+                urlAssessment?.let { result ->
+                    HorizontalDivider()
+                    if (!result.isValid) {
+                        Text("Cannot check this URL", color = MaterialTheme.colorScheme.error)
+                    } else {
+                        val label = when (result.level) {
+                            com.shieldguard.app.security.UrlRiskLevel.LOW -> "No obvious heuristic warning"
+                            com.shieldguard.app.security.UrlRiskLevel.REVIEW -> "Suspicious patterns — review"
+                            com.shieldguard.app.security.UrlRiskLevel.HIGH -> "High-risk patterns detected"
+                            null -> "Unable to classify"
+                        }
+                        Text(label, style = MaterialTheme.typography.titleMedium)
+                        Text("Host: " + result.host.orEmpty())
+                        Text("Heuristic score: " + result.score + "/100")
+                    }
+                    result.reasons.forEach { Text("• " + it, style = MaterialTheme.typography.bodySmall) }
+                    Text(
+                        "This is an offline heuristic, not a live reputation lookup. A low score does not mean a site is safe, and false positives are possible.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }
@@ -227,7 +271,7 @@ private class ApkInspector(private val context: Context) {
             val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
 
             return ApkInspection(
-                packageName = info.packageName ?: "Unknown package",
+                packageName = info.packageName,
                 versionName = info.versionName ?: "Unknown",
                 versionCode = versionCode,
                 minSdk = appInfo.minSdkVersion,
