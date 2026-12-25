@@ -36,7 +36,9 @@ object AppSnapshotChangeDetector {
                 if (before.versionName != now.versionName) {
                     reasons += "App version changed (${before.versionName} → ${now.versionName})."
                 }
-                if (before.signerSha256 != null && now.signerSha256 != null &&
+                if (before.signerSha256 != null && now.signerSha256 == null) {
+                    reasons += "Current signing-certificate fingerprint is unavailable; app identity could not be verified."
+                } else if (before.signerSha256 != null && now.signerSha256 != null &&
                     !before.signerSha256.equals(now.signerSha256, ignoreCase = true)) {
                     reasons += "Signing-certificate fingerprint changed; verify the app before trusting it."
                 }

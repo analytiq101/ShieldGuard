@@ -48,11 +48,20 @@ class AppSnapshotChangeDetectorTest {
         assertTrue(result.changedApps.single().changes.any { it.contains("Signing-certificate fingerprint changed") })
     }
 
-    @Test fun doesNotClaimSignerChangedWhenEitherFingerprintIsUnavailable() {
+    @Test fun doesNotClaimSignerChangedWhenNoPreviousFingerprintExists() {
         val previous = mapOf("com.example.app" to record(signer = null))
         val current = mapOf("com.example.app" to record(signer = "BB"))
         val result = AppSnapshotChangeDetector.compare(previous, current)
         assertTrue(result.changedApps.isEmpty())
+    }
+
+    @Test fun warnsWhenPreviouslyKnownSignerFingerprintBecomesUnavailable() {
+        val previous = mapOf("com.example.app" to record(signer = "AA"))
+        val current = mapOf("com.example.app" to record(signer = null))
+        val changes = AppSnapshotChangeDetector.compare(previous, current)
+            .changedApps.single().changes
+        assertTrue(changes.any { it.contains("fingerprint is unavailable") })
+        assertFalse(changes.any { it.contains("fingerprint changed") })
     }
 
     @Test fun detectsNewPermissionRequestsAndRuntimeGrants() {

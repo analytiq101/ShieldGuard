@@ -6,8 +6,8 @@
 
 | Area | Current implementation | Boundary / remaining work |
 |---|---|---|
-| Installed-app review | Package inventory, runtime permission grant flags, selected AppOps special-access checks, signer SHA-256 fingerprint, heuristic risk indicators, app-private snapshots and cross-scan change detection | Advisory only; not a malware verdict. Package visibility uses restricted `QUERY_ALL_PACKAGES` and needs Play policy approval if distributed through Google Play. |
-| APK inspection | User-selected APK, bounded copy to app cache, isolated permissionless ZIP preflight over a read-only descriptor, path/size/ratio/CRC checks, basic manifest/DEX/ELF headers, package metadata and signer fingerprint | Structural preflight only; no YARA rules, DEX semantic analysis, native code analysis, or malware verdict. |
+| Installed-app review | Package inventory, runtime permission grant flags, selected AppOps special-access checks, complete current signer-set SHA-256 fingerprint, heuristic risk indicators, app-private snapshots and cross-scan change detection | Advisory only; not a malware verdict. Package visibility uses restricted `QUERY_ALL_PACKAGES` and needs Play policy approval if distributed through Google Play. |
+| APK inspection | User-selected APK, bounded copy to app cache, isolated permissionless ZIP preflight over a read-only descriptor, path/size/ratio/CRC checks, basic manifest/DEX/ELF headers, package metadata and complete current signer-set fingerprint | Structural preflight only; no YARA rules, DEX semantic analysis, native code analysis, or malware verdict. |
 | URL protection | Local HTTP(S) validation, suspicious-pattern scoring, exact URL hashes from the local signed feed | No DNS, redirects, live reputation, page-content inspection, or guarantee that a low-risk URL is safe. |
 | Network posture | Android active-network capabilities, validation, captive portal, metering and VPN transport indicators | Does not inspect router encryption, router firmware, nearby devices, packet contents, or ISP traffic. ShieldGuard does not provide a VPN. |
 | Local data cleanup | Clears transient screen state and ShieldGuard-owned APK inspection files; backup and device-transfer backup disabled | Cannot delete other apps' data or revoke their permissions. |
@@ -79,18 +79,18 @@ A feature is not complete because code compiles. Each batch needs:
 - resource and performance measurements for parsers and native engines;
 - a human-readable record of what was tested and what remains unverified.
 
-**Current status:** Build #28 passed for the signed-feed implementation: 49 unit tests, all four APK variants, offline INTERNET-permission checks, and no VPN/Accessibility declarations. This grouped follow-up adds AppOps coverage for additional special-access categories and replaces the remaining KTX lint warning; validation is pending. The isolated APK parser is implemented. A further parser-hardening change now rejects ZIP general-purpose flags outside the narrow supported set (UTF-8 names, data descriptors, and DEFLATE options), including patched-data and reserved modes; a malformed-archive regression test covers the patched-data flag. YARA-X is not implemented.
+**Current status (2026-12-26):** CI #40 passed the parser type-correction batch and CI #41 passed strict ZIP general-purpose flag validation, including the patched-data regression test. Both runs completed Android tests, lint, all build variants, offline INTERNET-permission checks, and artifact uploads. This grouped follow-up adds complete current-signer-set fingerprints and a warning when a previously known signer fingerprint becomes unavailable; validation is pending CI. YARA-X is not implemented.
 
 
 ## Implementation checkpoint — Batch B
 
 The bounded APK archive preflight is now implemented in `ApkArchiveParser`, `ApkArchiveAnalysisService` and `IsolatedApkArchiveInspector`. The service runs under an isolated UID with no declared permissions, accepts only a read-only file descriptor, enforces archive/entry/count/ratio/total-size/time limits, validates local and central directory consistency, verifies selected manifest/DEX/ELF entry CRCs and basic headers, and does not extract arbitrary files. The normal package metadata and signer fingerprint are read only after this preflight succeeds.
 
-Build #29 passed the previous signed-feed and AppOps batch (50 unit tests; all four APK variants; no lint warnings). Batch B validation is pending the next grouped CI run. YARA-X is the next planned batch; no malware-detection claim is made until its rules and test fixtures are implemented and validated.
+CI #40 and #41 subsequently passed the Android test, lint, build-variant, offline-manifest, and artifact-upload gates. The ZIP flag hardening in #41 is therefore validated. YARA-X remains deferred pending a native Android compatibility and resource-cost proof; no malware-detection claim is made.
 
 
 ## Implementation checkpoint — Batch D
 
 Installed-app scans now compare a privacy-minimal snapshot with the previous explicit scan. The baseline stores package identity, version name, signer SHA-256, requested permissions, runtime grants, and active special access in app-private SharedPreferences. Android backup is disabled for the application. The UI reports added/removed apps and security-relevant changes without assigning malware labels. A first scan creates the baseline and does not incorrectly label every installed app as newly installed.
 
-Pure unit tests cover first baseline, unchanged inventory, app install/removal, signer changes, unavailable signer fingerprints, newly requested permissions, newly granted runtime permissions, active special access, and version changes. Validation is pending the next grouped CI run.
+Pure unit tests cover first baseline, unchanged inventory, app install/removal, signer changes, a previously known signer becoming unavailable, newly requested permissions, newly granted runtime permissions, active special access, and version changes. The current grouped signer-set enhancement is pending CI validation.

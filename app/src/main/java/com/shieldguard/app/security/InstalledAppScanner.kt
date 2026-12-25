@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
-import java.security.MessageDigest
 
 data class InstalledApp(
     val label: String,
@@ -55,7 +54,7 @@ class InstalledAppScanner(private val context: Context) {
             } else {
                 info.signatures?.map { it.toByteArray() }
             }.orEmpty()
-            val signer = certificates.firstOrNull()?.let(::sha256)
+            val signer = SignerFingerprint.fromCertificates(certificates)
             InstalledApp(
                 label = runCatching { pm.getApplicationLabel(appInfo).toString() }
                     .getOrDefault(info.packageName),
@@ -101,7 +100,4 @@ class InstalledAppScanner(private val context: Context) {
         }
     }
 
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString("") { byte -> "%02X".format(byte) }
 }

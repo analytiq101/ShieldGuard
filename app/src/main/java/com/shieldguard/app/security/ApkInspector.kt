@@ -9,7 +9,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
-import java.security.MessageDigest
 
 data class ApkInspection(
     val packageName: String,
@@ -55,12 +54,12 @@ class ApkInspector(private val context: Context) {
             val appInfo = info.applicationInfo
                 ?: throw IllegalArgumentException("APK application metadata is missing.")
             val permissions = info.requestedPermissions.orEmpty().distinct().sorted()
-            val signerBytes = if (Build.VERSION.SDK_INT >= 28) {
-                info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            val signerCertificates = if (Build.VERSION.SDK_INT >= 28) {
+                info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }
             } else {
                 @Suppress("DEPRECATION")
-                info.signatures?.firstOrNull()?.toByteArray()
-            }
+                info.signatures?.map { it.toByteArray() }
+            }.orEmpty()
             @Suppress("DEPRECATION")
             val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
 
@@ -71,10 +70,7 @@ class ApkInspector(private val context: Context) {
                 minSdk = appInfo.minSdkVersion,
                 targetSdk = appInfo.targetSdkVersion,
                 permissions = permissions,
-                signerSha256 = signerBytes?.let { bytes ->
-                    MessageDigest.getInstance("SHA-256").digest(bytes)
-                        .joinToString("") { b -> "%02X".format(b) }
-                },
+                signerSha256 = SignerFingerprint.fromCertificates(signerCertificates),
                 archiveSummary = archiveSummary
             )
         } catch (failure: Throwable) {
