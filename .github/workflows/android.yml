@@ -42,8 +42,10 @@ jobs:
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/offline/debug/app-offline-debug.apk"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           test -f "$APK"
-          aapt dump permissions "$APK" | tee offline-permissions.txt
+          test -x "$AAPT"
+          "$AAPT" dump permissions "$APK" | tee offline-permissions.txt
           if grep -q 'android.permission.INTERNET' offline-permissions.txt; then
             echo "ERROR: Offline APK unexpectedly requests INTERNET."
             exit 1

@@ -19,16 +19,20 @@ class InstalledAppScanner(private val context: Context) {
     @Suppress("DEPRECATION")
     fun scan(): List<InstalledApp> {
         val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= 33) {
-            PackageManager.PackageInfoFlags.of(
-                (PackageManager.GET_PERMISSIONS or PackageManager.GET_SIGNING_CERTIFICATES).toLong()
+        val packages = if (Build.VERSION.SDK_INT >= 33) {
+            pm.getInstalledPackages(
+                PackageManager.PackageInfoFlags.of(
+                    (PackageManager.GET_PERMISSIONS or PackageManager.GET_SIGNING_CERTIFICATES).toLong()
+                )
             )
         } else {
-            PackageManager.GET_PERMISSIONS or
+            val flags = PackageManager.GET_PERMISSIONS or
                 if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
                 else PackageManager.GET_SIGNATURES
+            pm.getInstalledPackages(flags)
         }
-        return pm.getInstalledPackages(flags).mapNotNull { info ->
+
+        return packages.mapNotNull { info ->
             val appInfo = info.applicationInfo ?: return@mapNotNull null
             val permissions = info.requestedPermissions.orEmpty().toList()
             val certificates = if (Build.VERSION.SDK_INT >= 28) {
