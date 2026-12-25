@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -54,6 +56,8 @@ private fun ShieldGuardHome() {
     var apkError by remember { mutableStateOf<String?>(null) }
     var urlInput by remember { mutableStateOf("") }
     var urlAssessment by remember { mutableStateOf<com.shieldguard.app.security.UrlRiskAssessment?>(null) }
+    var networkSnapshot by remember { mutableStateOf<com.shieldguard.app.security.NetworkSnapshot?>(null) }
+    var networkChecked by remember { mutableStateOf(false) }
 
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -136,6 +140,57 @@ private fun ShieldGuardHome() {
                     }
                     Text("Important: metadata inspection does not prove that an APK is safe or malware-free.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Wi-Fi and network posture", style = MaterialTheme.typography.titleLarge)
+                Text("Checks Android's current network state locally. It does not scan nearby devices or inspect router settings.")
+                Button(
+                    onClick = {
+                        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                        val active = manager.activeNetwork
+                        val caps = active?.let { manager.getNetworkCapabilities(it) }
+                        networkSnapshot = caps?.let {
+                            com.shieldguard.app.security.NetworkSnapshot(
+                                isWifi = it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+                                isVpn = it.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                                hasInternetCapability = it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                                isValidated = it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                                isCaptivePortal = it.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+                                isMetered = !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                            )
+                        }
+                        networkChecked = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Check current network") }
+                if (networkChecked) {
+                    val snapshot = networkSnapshot
+                    if (snapshot == null) {
+                        Text("No active network is currently reported by Android.")
+                    } else {
+                        Text(
+                            when {
+                                snapshot.isVpn -> "VPN transport detected"
+                                snapshot.isWifi -> "Connected through Wi-Fi"
+                                else -> "Active network is not identified as Wi-Fi"
+                            },
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        val posture = com.shieldguard.app.security.NetworkPostureAnalyzer.assess(snapshot)
+                        Text("Posture: " + posture.level.name)
+                        posture.findings.forEach { finding ->
+                            Text("• " + finding, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text(
+                        "Limited connectivity checks only. Wi-Fi encryption, password strength and router firmware are not inspected; a normal result is not a security guarantee.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }
