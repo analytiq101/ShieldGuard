@@ -26,6 +26,8 @@ import com.shieldguard.app.security.ApkInspection
 import com.shieldguard.app.security.ApkInspector
 import com.shieldguard.app.security.InstalledApp
 import com.shieldguard.app.security.InstalledAppScanner
+import com.shieldguard.app.security.AppSnapshotDiff
+import com.shieldguard.app.security.AppSnapshotMonitor
 import com.shieldguard.app.security.RiskLevel
 import com.shieldguard.app.security.PermissionGrantClassifier
 import com.shieldguard.app.security.ThreatFeedRepository
@@ -54,6 +56,8 @@ private fun ShieldGuardHome() {
     var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
     var scanned by remember { mutableStateOf(false) }
+    var appSnapshotDiff by remember { mutableStateOf<AppSnapshotDiff?>(null) }
+    val appSnapshotMonitor = remember(context) { AppSnapshotMonitor(context) }
     var error by remember { mutableStateOf<String?>(null) }
     var apkResult by remember { mutableStateOf<ApkInspection?>(null) }
     var apkScanning by remember { mutableStateOf(false) }
@@ -126,7 +130,13 @@ private fun ShieldGuardHome() {
                                 error = null
                                 scope.launch {
                                     try {
-                                        apps = withContext(Dispatchers.IO) { InstalledAppScanner(context).scan() }
+                                        val scanResult = withContext(Dispatchers.IO) {
+                                            val found = InstalledAppScanner(context).scan()
+                                            val diff = appSnapshotMonitor.compareAndStore(found)
+                                            found to diff
+                                        }
+                                        apps = scanResult.first
+                                        appSnapshotDiff = scanResult.second
                                         scanned = true
                                     } catch (t: Exception) {
                                         error = t.message ?: "Unable to scan installed apps."
@@ -374,11 +384,50 @@ private fun ShieldGuardHome() {
             item {
                 Text("Permission indicators are not proof of malicious behavior.")
             }
+            appSnapshotDiff?.let { diff ->
+                item { AppChangeSummaryCard(diff) }
+            }
             items(apps, key = { it.packageName }) { app -> AppResultCard(app) }
         } else {
             item {
                 Text("No installed-app scan has been run yet.")
             }
+        }
+    }
+}
+
+@Composable
+private fun AppChangeSummaryCard(diff: AppSnapshotDiff) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Changes since previous scan", style = MaterialTheme.typography.titleMedium)
+            if (!diff.baselineEstablished) {
+                Text("Baseline created. Run another scan later to detect app and permission changes.")
+            } else {
+                Text("Newly installed: ${diff.newlyInstalledCount} • Removed: ${diff.removedCount}")
+                Text("Apps with security-relevant changes: ${diff.changedApps.size}")
+                diff.changedApps.take(8).forEach { change ->
+                    Text(change.packageName, style = MaterialTheme.typography.labelLarge)
+                    change.changes.forEach { reason ->
+                        Text("• " + reason, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (diff.changedApps.size > 8) Text("And ${diff.changedApps.size - 8} more changed apps.")
+                if (diff.changedApps.isEmpty() && diff.newlyInstalledCount == 0 && diff.removedCount == 0) {
+                    Text("No app inventory, signer, version, permission or special-access changes detected.")
+                }
+            }
+            if (!diff.snapshotSaved) {
+                Text(
+                    "Warning: the latest comparison could not be saved. Change detection may repeat on the next scan.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Text(
+                "Changes are review signals, not malware verdicts. App metadata is stored privately on this device.",
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }
