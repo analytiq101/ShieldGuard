@@ -63,6 +63,21 @@ jobs:
               exit 1
             fi
           done
+          for APK in \
+            app/build/outputs/apk/hybrid/debug/app-hybrid-debug.apk \
+            app/build/outputs/apk/hybrid/release/app-hybrid-release-unsigned.apk; do
+            test -f "$APK"
+            REPORT="hybrid-permissions-$(basename "$APK").txt"
+            "$AAPT" dump permissions "$APK" | tee "$REPORT"
+            if ! grep -q 'android.permission.INTERNET' "$REPORT"; then
+              echo "ERROR: Hybrid APK is missing its declared update-network permission: $APK"
+              exit 1
+            fi
+          done
+          if grep -R -E 'android.permission.BIND_VPN_SERVICE|android.permission.BIND_ACCESSIBILITY_SERVICE|android.net.VpnService|AccessibilityService' app/src/*/AndroidManifest.xml; then
+            echo "ERROR: VPN or Accessibility service declaration is not allowed in ShieldGuard."
+            exit 1
+          fi
       - name: Upload APKs and test reports
         uses: actions/upload-artifact@v6
         with:
@@ -76,3 +91,4 @@ jobs:
             app/build/reports/tests/testOfflineDebugUnitTest/**
             app/build/reports/lint-results-*.html
             offline-permissions-*.txt
+            hybrid-permissions-*.txt

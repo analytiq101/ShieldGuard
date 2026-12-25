@@ -86,211 +86,228 @@ private fun ShieldGuardHome() {
         }
     }
 
-    Column(
+    LazyColumn(
         modifier = Modifier.fillMaxSize().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("ShieldGuard", style = MaterialTheme.typography.headlineLarge)
-        Text("Private, on-device security checks", style = MaterialTheme.typography.titleMedium)
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Installed-app security advisor", style = MaterialTheme.typography.titleLarge)
-                Text("Review requested permissions and signing-certificate fingerprints. Analysis stays on this device.")
-                Text(if (BuildConfig.HYBRID_UPDATES_AVAILABLE)
-                    "Hybrid build • scanning is offline; online updates are not yet implemented."
-                else "Offline build • no network permission.")
-                Button(
-                    onClick = {
-                        if (!scanning) {
-                            scanning = true
-                            error = null
-                            scope.launch {
-                                try {
-                                    apps = withContext(Dispatchers.IO) { InstalledAppScanner(context).scan() }
-                                    scanned = true
-                                } catch (t: Exception) {
-                                    error = t.message ?: "Unable to scan installed apps."
-                                } finally {
-                                    scanning = false
+        item {
+            Text("ShieldGuard", style = MaterialTheme.typography.headlineLarge)
+        }
+        item {
+            Text("Private, on-device security checks", style = MaterialTheme.typography.titleMedium)
+        }
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Installed-app security advisor", style = MaterialTheme.typography.titleLarge)
+                    Text("Review requested permissions and signing-certificate fingerprints. Analysis stays on this device.")
+                    Text(if (BuildConfig.HYBRID_UPDATES_AVAILABLE)
+                        "Hybrid build • scanning is offline; online updates are not yet implemented."
+                    else "Offline build • no network permission.")
+                    Button(
+                        onClick = {
+                            if (!scanning) {
+                                scanning = true
+                                error = null
+                                scope.launch {
+                                    try {
+                                        apps = withContext(Dispatchers.IO) { InstalledAppScanner(context).scan() }
+                                        scanned = true
+                                    } catch (t: Exception) {
+                                        error = t.message ?: "Unable to scan installed apps."
+                                    } finally {
+                                        scanning = false
+                                    }
                                 }
                             }
-                        }
-                    },
-                    enabled = !scanning,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(if (scanning) "Scanning…" else "Scan installed apps") }
-            }
-        }
-
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Inspect an APK file", style = MaterialTheme.typography.titleLarge)
-                Text("Select an APK from your device. Package metadata, requested permissions and signer fingerprint are inspected locally.")
-                Button(
-                    onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
-                    enabled = !apkScanning,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(if (apkScanning) "Inspecting…" else "Choose APK to inspect") }
-                if (apkScanning) CircularProgressIndicator()
-                apkError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                apkResult?.let { result ->
-                    HorizontalDivider()
-                    Text(result.packageName, style = MaterialTheme.typography.titleMedium)
-                    Text("Version: ${result.versionName} (${result.versionCode})")
-                    Text("SDK range: min ${result.minSdk} • target ${result.targetSdk}")
-                    Text("Requested permissions: ${result.permissions.size}")
-                    result.signerSha256?.let { Text("Signer SHA-256: $it", style = MaterialTheme.typography.bodySmall) }
-                    if (result.permissions.isNotEmpty()) {
-                        Text("Requested permissions", style = MaterialTheme.typography.titleSmall)
-                        result.permissions.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-                    }
-                    Text("Important: metadata inspection does not prove that an APK is safe or malware-free.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        },
+                        enabled = !scanning,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (scanning) "Scanning…" else "Scan installed apps") }
                 }
             }
         }
-
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Wi-Fi and network posture", style = MaterialTheme.typography.titleLarge)
-                Text("Checks Android's current network state locally. It does not scan nearby devices or inspect router settings.")
-                Button(
-                    onClick = {
-                        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                        val active = manager.activeNetwork
-                        val caps = active?.let { manager.getNetworkCapabilities(it) }
-                        networkSnapshot = caps?.let {
-                            com.shieldguard.app.security.NetworkSnapshot(
-                                isWifi = it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
-                                isVpn = it.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
-                                hasInternetCapability = it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
-                                isValidated = it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-                                isCaptivePortal = it.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
-                                isMetered = !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Inspect an APK file", style = MaterialTheme.typography.titleLarge)
+                    Text("Select an APK from your device. Package metadata, requested permissions and signer fingerprint are inspected locally.")
+                    Button(
+                        onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
+                        enabled = !apkScanning,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (apkScanning) "Inspecting…" else "Choose APK to inspect") }
+                    if (apkScanning) CircularProgressIndicator()
+                    apkError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    apkResult?.let { result ->
+                        HorizontalDivider()
+                        Text(result.packageName, style = MaterialTheme.typography.titleMedium)
+                        Text("Version: ${result.versionName} (${result.versionCode})")
+                        Text("SDK range: min ${result.minSdk} • target ${result.targetSdk}")
+                        Text("Requested permissions: ${result.permissions.size}")
+                        result.signerSha256?.let { Text("Signer SHA-256: $it", style = MaterialTheme.typography.bodySmall) }
+                        if (result.permissions.isNotEmpty()) {
+                            Text("Requested permissions", style = MaterialTheme.typography.titleSmall)
+                            result.permissions.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                        }
+                        Text("Important: metadata inspection does not prove that an APK is safe or malware-free.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Wi-Fi and network posture", style = MaterialTheme.typography.titleLarge)
+                    Text("Checks Android's current network state locally. It does not scan nearby devices or inspect router settings.")
+                    Button(
+                        onClick = {
+                            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                            val active = manager.activeNetwork
+                            val caps = active?.let { manager.getNetworkCapabilities(it) }
+                            networkSnapshot = caps?.let {
+                                com.shieldguard.app.security.NetworkSnapshot(
+                                    isWifi = it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+                                    isVpn = it.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                                    hasInternetCapability = it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                                    isValidated = it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                                    isCaptivePortal = it.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+                                    isMetered = !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                                )
+                            }
+                            networkChecked = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Check current network") }
+                    if (networkChecked) {
+                        val snapshot = networkSnapshot
+                        if (snapshot == null) {
+                            Text("No active network is currently reported by Android.")
+                        } else {
+                            Text(
+                                when {
+                                    snapshot.isVpn -> "VPN transport detected"
+                                    snapshot.isWifi -> "Connected through Wi-Fi"
+                                    else -> "Active network is not identified as Wi-Fi"
+                                },
+                                style = MaterialTheme.typography.titleMedium
                             )
+                            val posture = com.shieldguard.app.security.NetworkPostureAnalyzer.assess(snapshot)
+                            Text("Posture: " + posture.level.name)
+                            posture.findings.forEach { finding ->
+                                Text("• " + finding, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
-                        networkChecked = true
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Check current network") }
-                if (networkChecked) {
-                    val snapshot = networkSnapshot
-                    if (snapshot == null) {
-                        Text("No active network is currently reported by Android.")
-                    } else {
                         Text(
-                            when {
-                                snapshot.isVpn -> "VPN transport detected"
-                                snapshot.isWifi -> "Connected through Wi-Fi"
-                                else -> "Active network is not identified as Wi-Fi"
-                            },
-                            style = MaterialTheme.typography.titleMedium
+                            "Limited connectivity checks only. Wi-Fi encryption, password strength and router firmware are not inspected; a normal result is not a security guarantee.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
                         )
-                        val posture = com.shieldguard.app.security.NetworkPostureAnalyzer.assess(snapshot)
-                        Text("Posture: " + posture.level.name)
-                        posture.findings.forEach { finding ->
-                            Text("• " + finding, style = MaterialTheme.typography.bodySmall)
-                        }
                     }
+                }
+            }
+        }
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Offline website risk check", style = MaterialTheme.typography.titleLarge)
+                    Text("Check a URL locally for suspicious patterns. No website is opened and no data is sent.")
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it; urlAssessment = null },
+                        label = { Text("Website URL") },
+                        placeholder = { Text("https://example.com") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = { urlAssessment = com.shieldguard.app.security.UrlRiskAnalyzer.analyze(urlInput) },
+                        enabled = urlInput.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Check URL on this device") }
+                    urlAssessment?.let { result ->
+                        HorizontalDivider()
+                        if (!result.isValid) {
+                            Text("Cannot check this URL", color = MaterialTheme.colorScheme.error)
+                        } else {
+                            val label = when (result.level) {
+                                com.shieldguard.app.security.UrlRiskLevel.LOW -> "No obvious heuristic warning"
+                                com.shieldguard.app.security.UrlRiskLevel.REVIEW -> "Suspicious patterns — review"
+                                com.shieldguard.app.security.UrlRiskLevel.HIGH -> "High-risk patterns detected"
+                                null -> "Unable to classify"
+                            }
+                            Text(label, style = MaterialTheme.typography.titleMedium)
+                            Text("Host: " + result.host.orEmpty())
+                            Text("Heuristic score: " + result.score + "/100")
+                        }
+                        result.reasons.forEach { Text("• " + it, style = MaterialTheme.typography.bodySmall) }
+                        Text(
+                            "This is an offline heuristic, not a live reputation lookup. A low score does not mean a site is safe, and false positives are possible.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Privacy and local data", style = MaterialTheme.typography.titleLarge)
+                    Text("Installed-app and URL results stay in memory only. APK inspection uses a temporary file that is deleted when inspection finishes.")
+                    Button(
+                        onClick = {
+                            val cleanup = runCatching {
+                                com.shieldguard.app.security.LocalDataManager.clearInspectionCache(context.cacheDir)
+                            }
+                            apps = emptyList()
+                            scanned = false
+                            scanning = false
+                            error = null
+                            apkResult = null
+                            apkError = null
+                            urlInput = ""
+                            urlAssessment = null
+                            networkSnapshot = null
+                            networkChecked = false
+                            privacyStatus = when {
+                                cleanup.isFailure -> "On-screen results cleared; temporary-file cleanup could not be fully verified."
+                                cleanup.getOrThrow().success -> "On-screen results cleared. Removed " +
+                                    cleanup.getOrThrow().deletedFiles + " temporary file(s)."
+                                else -> "On-screen results cleared; some temporary files could not be removed."
+                            }
+                        },
+                        enabled = !scanning && !apkScanning,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Clear local results and inspection files") }
+                    privacyStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text(
-                        "Limited connectivity checks only. Wi-Fi encryption, password strength and router firmware are not inspected; a normal result is not a security guarantee.",
+                        "This only clears ShieldGuard's current results and its dedicated APK-inspection cache. It cannot clear data or permissions belonging to other apps.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
             }
         }
-
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Offline website risk check", style = MaterialTheme.typography.titleLarge)
-                Text("Check a URL locally for suspicious patterns. No website is opened and no data is sent.")
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it; urlAssessment = null },
-                    label = { Text("Website URL") },
-                    placeholder = { Text("https://example.com") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(
-                    onClick = { urlAssessment = com.shieldguard.app.security.UrlRiskAnalyzer.analyze(urlInput) },
-                    enabled = urlInput.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Check URL on this device") }
-                urlAssessment?.let { result ->
-                    HorizontalDivider()
-                    if (!result.isValid) {
-                        Text("Cannot check this URL", color = MaterialTheme.colorScheme.error)
-                    } else {
-                        val label = when (result.level) {
-                            com.shieldguard.app.security.UrlRiskLevel.LOW -> "No obvious heuristic warning"
-                            com.shieldguard.app.security.UrlRiskLevel.REVIEW -> "Suspicious patterns — review"
-                            com.shieldguard.app.security.UrlRiskLevel.HIGH -> "High-risk patterns detected"
-                            null -> "Unable to classify"
-                        }
-                        Text(label, style = MaterialTheme.typography.titleMedium)
-                        Text("Host: " + result.host.orEmpty())
-                        Text("Heuristic score: " + result.score + "/100")
-                    }
-                    result.reasons.forEach { Text("• " + it, style = MaterialTheme.typography.bodySmall) }
-                    Text(
-                        "This is an offline heuristic, not a live reputation lookup. A low score does not mean a site is safe, and false positives are possible.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
+        item {
+            if (scanning) CircularProgressIndicator()
         }
-
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Privacy and local data", style = MaterialTheme.typography.titleLarge)
-                Text("Installed-app and URL results stay in memory only. APK inspection uses a temporary file that is deleted when inspection finishes.")
-                Button(
-                    onClick = {
-                        val cleanup = runCatching {
-                            com.shieldguard.app.security.LocalDataManager.clearInspectionCache(context.cacheDir)
-                        }
-                        apps = emptyList()
-                        scanned = false
-                        scanning = false
-                        error = null
-                        apkResult = null
-                        apkError = null
-                        urlInput = ""
-                        urlAssessment = null
-                        networkSnapshot = null
-                        networkChecked = false
-                        privacyStatus = when {
-                            cleanup.isFailure -> "On-screen results cleared; temporary-file cleanup could not be fully verified."
-                            cleanup.getOrThrow().success -> "On-screen results cleared. Removed " +
-                                cleanup.getOrThrow().deletedFiles + " temporary file(s)."
-                            else -> "On-screen results cleared; some temporary files could not be removed."
-                        }
-                    },
-                    enabled = !scanning && !apkScanning,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Clear local results and inspection files") }
-                privacyStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                Text(
-                    "This only clears ShieldGuard's current results and its dedicated APK-inspection cache. It cannot clear data or permissions belonging to other apps.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
+        item {
+            error?.let { Text("Scan error: " + it, color = MaterialTheme.colorScheme.error) }
         }
-
-        if (scanning) CircularProgressIndicator()
-        error?.let { Text("Scan error: " + it, color = MaterialTheme.colorScheme.error) }
         if (scanned) {
-            Text(apps.size.toString() + " apps inspected", style = MaterialTheme.typography.titleMedium)
-            Text("Permission indicators are not proof of malicious behavior.")
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(apps, key = { it.packageName }) { app -> AppResultCard(app) }
+            item {
+                Text(apps.size.toString() + " apps inspected", style = MaterialTheme.typography.titleMedium)
             }
+            item {
+                Text("Permission indicators are not proof of malicious behavior.")
+            }
+            items(apps, key = { it.packageName }) { app -> AppResultCard(app) }
         } else {
-            Text("No installed-app scan has been run yet.")
+            item {
+                Text("No installed-app scan has been run yet.")
+            }
         }
     }
 }
