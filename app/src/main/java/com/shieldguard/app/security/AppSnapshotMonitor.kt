@@ -73,7 +73,13 @@ class AppSnapshotMonitor(context: Context) {
     )
 
     fun compareAndStore(apps: List<InstalledApp>): AppSnapshotDiff {
+        require(apps.size <= MAX_APP_RECORDS) { "Installed-app snapshot exceeds the supported app count." }
         val current = apps.associate { app ->
+            require(app.packageName.isNotBlank() && app.packageName.length <= MAX_FIELD_LENGTH)
+            require(app.versionName.length <= MAX_FIELD_LENGTH)
+            require(app.requestedPermissions.size <= MAX_PERMISSIONS_PER_APP &&
+                app.grantedPermissions.size <= MAX_PERMISSIONS_PER_APP &&
+                app.activeSpecialAccessPermissions.size <= MAX_PERMISSIONS_PER_APP)
             app.packageName to AppSnapshotRecord(
                 app.packageName,
                 app.versionName,
@@ -92,6 +98,7 @@ class AppSnapshotMonitor(context: Context) {
         val raw = preferences.getString(KEY_SNAPSHOT, null) ?: return null
         return try {
             val array = JSONArray(raw)
+            require(array.length() <= MAX_APP_RECORDS)
             val result = LinkedHashMap<String, AppSnapshotRecord>(array.length())
             for (index in 0 until array.length()) {
                 val item = array.getJSONObject(index)
@@ -126,11 +133,14 @@ class AppSnapshotMonitor(context: Context) {
                     .put("special", snapshot.activeSpecialAccess.sorted().toJsonArray())
             )
         }
-        return preferences.edit().putString(KEY_SNAPSHOT, array.toString()).commit()
+        val serialized = array.toString()
+        if (serialized.toByteArray(Charsets.UTF_8).size > MAX_SNAPSHOT_BYTES) return false
+        return preferences.edit().putString(KEY_SNAPSHOT, serialized).commit()
     }
 
     private fun JSONObject.stringSet(key: String): Set<String> {
         val array = optJSONArray(key) ?: JSONArray()
+        require(array.length() <= MAX_PERMISSIONS_PER_APP)
         return buildSet {
             for (index in 0 until array.length()) {
                 val value = array.optString(index)
@@ -143,5 +153,11 @@ class AppSnapshotMonitor(context: Context) {
         forEach(array::put)
     }
 
-    private companion object { const val KEY_SNAPSHOT = "snapshot" }
+    private companion object {
+        const val KEY_SNAPSHOT = "snapshot"
+        const val MAX_APP_RECORDS = 10_000
+        const val MAX_PERMISSIONS_PER_APP = 512
+        const val MAX_FIELD_LENGTH = 255
+        const val MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024
+    }
 }
