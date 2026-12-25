@@ -12,6 +12,7 @@ data class InstalledApp(
     val isSystemApp: Boolean,
     val signerSha256: String?,
     val requestedPermissions: List<String>,
+    val grantedPermissions: List<String>,
     val risk: AppRisk
 )
 
@@ -35,6 +36,10 @@ class InstalledAppScanner(private val context: Context) {
         return packages.mapNotNull { info ->
             val appInfo = info.applicationInfo ?: return@mapNotNull null
             val permissions = info.requestedPermissions.orEmpty().toList()
+            val permissionFlags = info.requestedPermissionsFlags.orEmpty()
+            val grantedPermissions = permissions.filterIndexed { index, _ ->
+                permissionFlags.getOrNull(index)?.and(PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+            }
             val certificates = if (Build.VERSION.SDK_INT >= 28) {
                 info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }
             } else {
@@ -49,7 +54,8 @@ class InstalledAppScanner(private val context: Context) {
                 isSystemApp = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0,
                 signerSha256 = signer,
                 requestedPermissions = permissions,
-                risk = AppRiskAnalyzer.analyze(permissions)
+                grantedPermissions = grantedPermissions,
+                risk = AppRiskAnalyzer.analyze(grantedPermissions)
             )
         }.sortedWith(compareByDescending<InstalledApp> { it.risk.score }.thenBy { it.label.lowercase() })
     }

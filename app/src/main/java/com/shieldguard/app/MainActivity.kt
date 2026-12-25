@@ -3,6 +3,8 @@ package com.shieldguard.app
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.Intent
+import android.provider.Settings
 import android.net.Uri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -306,13 +308,28 @@ private fun AppResultCard(app: InstalledApp) {
             Text(app.packageName, style = MaterialTheme.typography.bodySmall)
             Text("Version: " + app.versionName + " • " +
                 (if (app.isSystemApp) "System app" else "User app"))
-            Text("Sensitive permission indicators: " + app.risk.indicators.size)
+            Text("Declared permission requests: " + app.requestedPermissions.size)
+            Text("Sensitive permissions currently granted: " + app.risk.indicators.size)
             app.risk.indicators.take(4).forEach {
                 Text("• " + it, style = MaterialTheme.typography.bodySmall)
             }
             app.signerSha256?.let {
                 Text("Signer SHA-256: " + it.take(24) + "…", style = MaterialTheme.typography.labelSmall)
             }
+            Text(
+                "Risk score uses Android's current permission-grant flags. Requested permissions alone do not mean access has been granted.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            val context = LocalContext.current
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:" + app.packageName)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Manage permissions in Android settings") }
         }
     }
 }
