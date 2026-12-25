@@ -6,8 +6,8 @@
 
 | Area | Current implementation | Boundary / remaining work |
 |---|---|---|
-| Installed-app review | Package inventory, runtime permission grant flags, selected AppOps special-access checks, signer SHA-256 fingerprint, heuristic risk indicators | Advisory only; not a malware verdict. Package visibility uses restricted `QUERY_ALL_PACKAGES` and needs Play policy approval if distributed through Google Play. |
-| APK inspection | User-selected APK, bounded copy to app cache, package/version/SDK/permission metadata and signer fingerprint; temporary file deletion | Metadata-only. No DEX/native-library scanning, YARA rules, manifest semantic analysis, or isolated parser yet. |
+| Installed-app review | Package inventory, runtime permission grant flags, selected AppOps special-access checks, signer SHA-256 fingerprint, heuristic risk indicators, app-private snapshots and cross-scan change detection | Advisory only; not a malware verdict. Package visibility uses restricted `QUERY_ALL_PACKAGES` and needs Play policy approval if distributed through Google Play. |
+| APK inspection | User-selected APK, bounded copy to app cache, isolated permissionless ZIP preflight over a read-only descriptor, path/size/ratio/CRC checks, basic manifest/DEX/ELF headers, package metadata and signer fingerprint | Structural preflight only; no YARA rules, DEX semantic analysis, native code analysis, or malware verdict. |
 | URL protection | Local HTTP(S) validation, suspicious-pattern scoring, exact URL hashes from the local signed feed | No DNS, redirects, live reputation, page-content inspection, or guarantee that a low-risk URL is safe. |
 | Network posture | Android active-network capabilities, validation, captive portal, metering and VPN transport indicators | Does not inspect router encryption, router firmware, nearby devices, packet contents, or ISP traffic. ShieldGuard does not provide a VPN. |
 | Local data cleanup | Clears transient screen state and ShieldGuard-owned APK inspection files; backup and device-transfer backup disabled | Cannot delete other apps' data or revoke their permissions. |
