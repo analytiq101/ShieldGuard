@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.shieldguard.app.security.InstalledApp
 import com.shieldguard.app.security.InstalledAppScanner
 import com.shieldguard.app.security.RiskLevel
+import com.shieldguard.app.security.PermissionGrantClassifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

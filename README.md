@@ -4,7 +4,7 @@ ShieldGuard is a free, privacy-first Android security toolkit with an offline-fi
 
 ## Current capabilities
 
-- **Installed-app permission advisor:** inventories visible installed packages, checks Android's current permission-grant flags for selected sensitive permissions, displays risk indicators, and links to each app's Android settings page. It is an advisory score, not a malware verdict.
+- **Installed-app permission advisor:** inventories visible installed packages, checks Android runtime permission-grant flags and uses AppOps to confirm selected special access (overlay and app installation), displays risk indicators, and links to each app's Android settings page. It is an advisory score, not a malware verdict.
 - **APK metadata inspector:** reads package/version/SDK metadata, declared permissions, and a signer certificate SHA-256 fingerprint from a user-selected APK. Inspection is local and size-limited. Metadata does not prove that an APK is safe.
 - **Offline URL risk heuristics:** flags selected suspicious URL patterns locally. It does not contact reputation services, resolve DNS, follow redirects, or prove a site is safe.
 - **Network posture checks:** reads Android's active-network capabilities (such as Wi-Fi, validation, captive portal, metering, and VPN transport). It does not inspect router encryption, passwords, firmware, or nearby devices.
