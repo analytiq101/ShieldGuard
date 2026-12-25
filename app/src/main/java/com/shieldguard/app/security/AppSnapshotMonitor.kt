@@ -4,17 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class AppSnapshotDiff(
-    val baselineEstablished: Boolean,
-    val changedApps: List<AppSnapshotChange>,
-    val newlyInstalledCount: Int,
-    val removedCount: Int,
-    val snapshotSaved: Boolean
-)
-
-data class AppSnapshotChange(val packageName: String, val changes: List<String>)
-
-private data class AppSecuritySnapshot(
+data class AppSnapshotRecord(
     val packageName: String,
     val versionName: String,
     val signerSha256: String?,
@@ -23,27 +13,22 @@ private data class AppSecuritySnapshot(
     val activeSpecialAccess: Set<String>
 )
 
-/** Compares privacy-minimal app security metadata across explicit scans. */
-class AppSnapshotMonitor(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(
-        "shieldguard_app_security_snapshot_v1",
-        Context.MODE_PRIVATE
-    )
+data class AppSnapshotChange(val packageName: String, val changes: List<String>)
 
-    fun compareAndStore(apps: List<InstalledApp>): AppSnapshotDiff {
-        val current = apps.associate { app ->
-            app.packageName to AppSecuritySnapshot(
-                app.packageName,
-                app.versionName,
-                app.signerSha256,
-                app.requestedPermissions.toSet(),
-                app.grantedPermissions.toSet(),
-                app.activeSpecialAccessPermissions.toSet()
-            )
-        }
-        val previous = readPrevious()
+data class AppSnapshotDiff(
+    val baselineEstablished: Boolean,
+    val changedApps: List<AppSnapshotChange>,
+    val newlyInstalledCount: Int,
+    val removedCount: Int,
+    val snapshotSaved: Boolean
+)
+
+object AppSnapshotChangeDetector {
+    fun compare(
+        previous: Map<String, AppSnapshotRecord>?,
+        current: Map<String, AppSnapshotRecord>
+    ): AppSnapshotDiff {
         val changes = mutableListOf<AppSnapshotChange>()
-
         if (previous != null) {
             current.forEach { (packageName, now) ->
                 val before = previous[packageName] ?: return@forEach
@@ -70,26 +55,49 @@ class AppSnapshotMonitor(context: Context) {
                 if (reasons.isNotEmpty()) changes += AppSnapshotChange(packageName, reasons)
             }
         }
-
         return AppSnapshotDiff(
             baselineEstablished = previous != null,
             changedApps = changes.sortedBy { it.packageName },
             newlyInstalledCount = if (previous == null) 0 else (current.keys - previous.keys).size,
             removedCount = if (previous == null) 0 else (previous.keys - current.keys).size,
-            snapshotSaved = writeCurrent(current)
+            snapshotSaved = false
         )
     }
+}
 
-    private fun readPrevious(): Map<String, AppSecuritySnapshot>? {
+/** Compares privacy-minimal app security metadata across explicit scans. */
+class AppSnapshotMonitor(context: Context) {
+    private val preferences = context.applicationContext.getSharedPreferences(
+        "shieldguard_app_security_snapshot_v1",
+        Context.MODE_PRIVATE
+    )
+
+    fun compareAndStore(apps: List<InstalledApp>): AppSnapshotDiff {
+        val current = apps.associate { app ->
+            app.packageName to AppSnapshotRecord(
+                app.packageName,
+                app.versionName,
+                app.signerSha256,
+                app.requestedPermissions.toSet(),
+                app.grantedPermissions.toSet(),
+                app.activeSpecialAccessPermissions.toSet()
+            )
+        }
+        val diff = AppSnapshotChangeDetector.compare(readPrevious(), current)
+        val saved = writeCurrent(current)
+        return diff.copy(snapshotSaved = saved)
+    }
+
+    private fun readPrevious(): Map<String, AppSnapshotRecord>? {
         val raw = preferences.getString(KEY_SNAPSHOT, null) ?: return null
         return try {
             val array = JSONArray(raw)
-            val result = LinkedHashMap<String, AppSecuritySnapshot>(array.length())
+            val result = LinkedHashMap<String, AppSnapshotRecord>(array.length())
             for (index in 0 until array.length()) {
                 val item = array.getJSONObject(index)
                 val packageName = item.getString("package")
                 require(packageName.isNotBlank() && packageName.length <= 255)
-                val snapshot = AppSecuritySnapshot(
+                val snapshot = AppSnapshotRecord(
                     packageName,
                     item.optString("version", "Unknown"),
                     item.optString("signer").takeIf { it.isNotBlank() },
@@ -101,11 +109,11 @@ class AppSnapshotMonitor(context: Context) {
             }
             result
         } catch (_: Exception) {
-            null // Corrupt baselines are discarded; the next scan establishes a fresh one.
+            null
         }
     }
 
-    private fun writeCurrent(current: Map<String, AppSecuritySnapshot>): Boolean {
+    private fun writeCurrent(current: Map<String, AppSnapshotRecord>): Boolean {
         val array = JSONArray()
         current.toSortedMap().values.forEach { snapshot ->
             array.put(
