@@ -1,6 +1,7 @@
 package com.shieldguard.app
 
 import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -326,7 +328,13 @@ private fun AppResultCard(app: InstalledApp) {
                     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                         data = Uri.parse("package:" + app.packageName)
                     }
-                    runCatching { context.startActivity(intent) }
+                    try {
+                        context.startActivity(intent)
+                    } catch (_: ActivityNotFoundException) {
+                        Toast.makeText(context, "Android app settings are unavailable.", Toast.LENGTH_SHORT).show()
+                    } catch (_: SecurityException) {
+                        Toast.makeText(context, "Android blocked opening app settings.", Toast.LENGTH_SHORT).show()
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Manage permissions in Android settings") }
