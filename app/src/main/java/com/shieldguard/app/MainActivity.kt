@@ -309,7 +309,7 @@ private fun AppResultCard(app: InstalledApp) {
             Text("Version: " + app.versionName + " • " +
                 (if (app.isSystemApp) "System app" else "User app"))
             Text("Declared permission requests: " + app.requestedPermissions.size)
-            Text("Sensitive permissions currently granted: " + app.risk.indicators.size)
+            Text("Granted-permission risk indicators: " + app.risk.indicators.size)
             app.risk.indicators.take(4).forEach {
                 Text("• " + it, style = MaterialTheme.typography.bodySmall)
             }

@@ -38,7 +38,7 @@ class InstalledAppScanner(private val context: Context) {
             val permissions = info.requestedPermissions.orEmpty().toList()
             val permissionFlags = info.requestedPermissionsFlags.orEmpty()
             val grantedPermissions = permissions.filterIndexed { index, _ ->
-                permissionFlags.getOrNull(index)?.and(PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+                ((permissionFlags.getOrNull(index) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
             }
             val certificates = if (Build.VERSION.SDK_INT >= 28) {
                 info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }
