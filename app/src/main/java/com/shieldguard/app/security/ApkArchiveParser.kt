@@ -38,7 +38,7 @@ internal object ApkArchiveParser {
     private const val MAX_EXTRA_BYTES = 4 * 1024
     private const val MAX_COMMENT_BYTES = 4 * 1024
     private const val MAX_TOTAL_UNCOMPRESSED_BYTES = 512L * 1024 * 1024
-    private const val MAX_ENTRY_UNCOMPRESSED_BYTES = 64L * 1024 * 1024
+    private const val MAX_ENTRY_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
     private const val MAX_ENTRY_COMPRESSED_BYTES = 64L * 1024 * 1024
     private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
     private const val MAX_DEX_FILES = 16
@@ -175,7 +175,7 @@ internal object ApkArchiveParser {
             }
             require(method == 0 || method == 8) { "APK contains an unsupported ZIP compression method." }
             require(compressedSize <= MAX_ENTRY_COMPRESSED_BYTES &&
-                uncompressedSize <= MAX_ENTRY_UNCOMPRESSED_BYTES) {
+                uncompressedSize <= MAX_ENTRY_UNCOMPRESSED_BYTES.toLong()) {
                 "APK contains an entry larger than the inspection limit."
             }
             require(uncompressedSize <= MAX_TOTAL_UNCOMPRESSED_BYTES - declaredTotalUncompressed) {
@@ -296,7 +296,7 @@ internal object ApkArchiveParser {
 
     private fun readEntry(reader: RandomAccessReader, entry: Entry, maxBytes: Int, deadline: Long): ByteArray {
         checkDeadline(deadline)
-        require(entry.uncompressedSize <= maxBytes && entry.compressedSize <= MAX_ENTRY_COMPRESSED_BYTES) {
+        require(entry.uncompressedSize <= maxBytes.toLong() && entry.compressedSize <= MAX_ENTRY_COMPRESSED_BYTES) {
             "Selected APK entry exceeds its inspection limit."
         }
         val compressed = reader.readAt(entry.dataOffset, entry.compressedSize.toInt())
