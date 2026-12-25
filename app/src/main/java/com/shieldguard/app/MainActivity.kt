@@ -1,8 +1,15 @@
 package com.shieldguard.app
 
+import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,6 +24,9 @@ import com.shieldguard.app.security.RiskLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +49,30 @@ private fun ShieldGuardHome() {
     var scanning by remember { mutableStateOf(false) }
     var scanned by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var apkResult by remember { mutableStateOf<ApkInspection?>(null) }
+    var apkScanning by remember { mutableStateOf(false) }
+    var apkError by remember { mutableStateOf<String?>(null) }
+
+    val apkPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null && !apkScanning) {
+            apkScanning = true
+            apkError = null
+            apkResult = null
+            scope.launch {
+                try {
+                    apkResult = withContext(Dispatchers.IO) {
+                        ApkInspector(context).inspect(uri)
+                    }
+                } catch (e: Exception) {
+                    apkError = e.message ?: "Unable to inspect this APK."
+                } finally {
+                    apkScanning = false
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(20.dp),
@@ -75,6 +109,35 @@ private fun ShieldGuardHome() {
                 ) { Text(if (scanning) "Scanning…" else "Scan installed apps") }
             }
         }
+
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Inspect an APK file", style = MaterialTheme.typography.titleLarge)
+                Text("Select an APK from your device. Package metadata, requested permissions and signer fingerprint are inspected locally.")
+                Button(
+                    onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
+                    enabled = !apkScanning,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (apkScanning) "Inspecting…" else "Choose APK to inspect") }
+                if (apkScanning) CircularProgressIndicator()
+                apkError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                apkResult?.let { result ->
+                    HorizontalDivider()
+                    Text(result.packageName, style = MaterialTheme.typography.titleMedium)
+                    Text("Version: ${result.versionName} (${result.versionCode})")
+                    Text("SDK range: min ${result.minSdk} • target ${result.targetSdk}")
+                    Text("Requested permissions: ${result.permissions.size}")
+                    result.signerSha256?.let { Text("Signer SHA-256: $it", style = MaterialTheme.typography.bodySmall) }
+                    if (result.permissions.isNotEmpty()) {
+                        Text("Requested permissions", style = MaterialTheme.typography.titleSmall)
+                        result.permissions.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                    }
+                    Text("Important: metadata inspection does not prove that an APK is safe or malware-free.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+
         if (scanning) CircularProgressIndicator()
         error?.let { Text("Scan error: " + it, color = MaterialTheme.colorScheme.error) }
         if (scanned) {
@@ -84,7 +147,7 @@ private fun ShieldGuardHome() {
                 items(apps, key = { it.packageName }) { app -> AppResultCard(app) }
             }
         } else {
-            Text("No scan has been run yet.")
+            Text("No installed-app scan has been run yet.")
         }
     }
 }
@@ -103,7 +166,8 @@ private fun AppResultCard(app: InstalledApp) {
                 Text(riskLabel + " • " + app.risk.score + "/100")
             }
             Text(app.packageName, style = MaterialTheme.typography.bodySmall)
-            Text("Version: " + app.versionName + " • " + if (app.isSystemApp) "System" else "User" + " app")
+            Text("Version: " + app.versionName + " • " +
+                (if (app.isSystemApp) "System app" else "User app"))
             Text("Sensitive permission indicators: " + app.risk.indicators.size)
             app.risk.indicators.take(4).forEach {
                 Text("• " + it, style = MaterialTheme.typography.bodySmall)
@@ -111,6 +175,86 @@ private fun AppResultCard(app: InstalledApp) {
             app.signerSha256?.let {
                 Text("Signer SHA-256: " + it.take(24) + "…", style = MaterialTheme.typography.labelSmall)
             }
+        }
+    }
+}
+
+private data class ApkInspection(
+    val packageName: String,
+    val versionName: String,
+    val versionCode: Long,
+    val minSdk: Int,
+    val targetSdk: Int,
+    val permissions: List<String>,
+    val signerSha256: String?
+)
+
+private class ApkInspector(private val context: Context) {
+    companion object {
+        private const val MAX_APK_BYTES = 200L * 1024L * 1024L
+    }
+
+    fun inspect(uri: Uri): ApkInspection {
+        val tempApk = File.createTempFile("shieldguard-inspect-", ".apk", context.cacheDir)
+        try {
+            var copied = 0L
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(tempApk).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        copied += count
+                        require(copied <= MAX_APK_BYTES) { "APK exceeds the 200 MB inspection limit." }
+                        output.write(buffer, 0, count)
+                    }
+                }
+            } ?: throw IllegalArgumentException("The selected document could not be opened.")
+
+            require(copied > 0L) { "The selected APK is empty." }
+            val info = readPackageInfo(tempApk.absolutePath)
+                ?: throw IllegalArgumentException("Android could not read this APK. It may be invalid or damaged.")
+            val appInfo = info.applicationInfo
+                ?: throw IllegalArgumentException("APK application metadata is missing.")
+            val permissions = info.requestedPermissions.orEmpty().distinct().sorted()
+            val signerBytes = if (Build.VERSION.SDK_INT >= 28) {
+                info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures?.firstOrNull()?.toByteArray()
+            }
+            @Suppress("DEPRECATION")
+            val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+
+            return ApkInspection(
+                packageName = info.packageName ?: "Unknown package",
+                versionName = info.versionName ?: "Unknown",
+                versionCode = versionCode,
+                minSdk = appInfo.minSdkVersion,
+                targetSdk = appInfo.targetSdkVersion,
+                permissions = permissions,
+                signerSha256 = signerBytes?.let { bytes ->
+                    MessageDigest.getInstance("SHA-256").digest(bytes)
+                        .joinToString("") { b -> "%02X".format(b) }
+                }
+            )
+        } finally {
+            tempApk.delete()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readPackageInfo(path: String): PackageInfo? {
+        val flags = PackageManager.GET_PERMISSIONS or
+            if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+            else PackageManager.GET_SIGNATURES
+        return if (Build.VERSION.SDK_INT >= 33) {
+            context.packageManager.getPackageArchiveInfo(
+                path,
+                PackageManager.PackageInfoFlags.of(flags.toLong())
+            )
+        } else {
+            context.packageManager.getPackageArchiveInfo(path, flags)
         }
     }
 }
