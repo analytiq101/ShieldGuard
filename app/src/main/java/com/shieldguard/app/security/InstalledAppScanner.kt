@@ -1,6 +1,7 @@
 package com.shieldguard.app.security
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import java.security.MessageDigest
@@ -35,8 +36,8 @@ class InstalledAppScanner(private val context: Context) {
 
         return packages.mapNotNull { info ->
             val appInfo = info.applicationInfo ?: return@mapNotNull null
-            val permissions = info.requestedPermissions.orEmpty().toList()
-            val permissionFlags = info.requestedPermissionsFlags.orEmpty()
+            val permissions = info.requestedPermissions?.toList().orEmpty()
+            val permissionFlags = info.requestedPermissionsFlags ?: intArrayOf()
             val grantedPermissions = permissions.filterIndexed { index, _ ->
                 ((permissionFlags.getOrNull(index) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
             }
