@@ -170,10 +170,13 @@ internal object ApkArchiveParser {
                 uncompressedSize != 0xffffffffL && localOffset != 0xffffffffL) {
                 "ZIP64 or split-volume ZIP entries are not supported."
             }
-            require(flags and 0x0001 == 0 && flags and 0x0040 == 0 && flags and 0x2000 == 0) {
-                "Encrypted ZIP entries are not supported."
-            }
             require(method == 0 || method == 8) { "APK contains an unsupported ZIP compression method." }
+            // Accept only UTF-8 names, data descriptors, and DEFLATE option bits.
+            // Reject encryption, patched-data, masked-header and all reserved features.
+            val allowedFlags = if (method == 8) 0x080e else 0x0808
+            require(flags and allowedFlags.inv() == 0) {
+                "APK ZIP entry uses unsupported or unsafe general-purpose flags."
+            }
             require(compressedSize <= MAX_ENTRY_COMPRESSED_BYTES &&
                 uncompressedSize <= MAX_ENTRY_UNCOMPRESSED_BYTES.toLong()) {
                 "APK contains an entry larger than the inspection limit."

@@ -69,6 +69,21 @@ class ApkArchiveParserTest {
         assertRejected(archive.copyOf(archive.size - 10))
     }
 
+    @Test fun rejectsPatchedDataZipFlag() {
+        val archive = makeApk(listOf("AndroidManifest.xml" to validManifest()))
+        val mutated = archive.copyOf()
+        val centralSignature = byteArrayOf(0x50, 0x4b, 0x01, 0x02)
+        val central = indexOf(mutated, centralSignature)
+        assertTrue(central >= 0)
+        val flagsOffset = central + 8
+        val flags = (mutated[flagsOffset].toInt() and 0xff) or
+            ((mutated[flagsOffset + 1].toInt() and 0xff) shl 8)
+        val patchedFlags = flags or 0x0020
+        mutated[flagsOffset] = patchedFlags.toByte()
+        mutated[flagsOffset + 1] = (patchedFlags ushr 8).toByte()
+        assertRejected(mutated)
+    }
+
     @Test fun detectsCorruptedSelectedEntryByCrc() {
         val archive = makeStoredApk(
             listOf("AndroidManifest.xml" to validManifest(), "classes.dex" to validDex())
