@@ -39,6 +39,19 @@ class UrlRiskAnalyzerTest {
         assertTrue(hexadecimal.reasons.any { it.contains("IP address") })
     }
 
+    @Test fun validIpv6LiteralIsRecognizedAsAnIpAddress() {
+        val result = UrlRiskAnalyzer.analyze("https://[2001:db8::1]/")
+        assertTrue(result.isValid)
+        assertEquals(UrlRiskLevel.REVIEW, result.level)
+        assertTrue(result.reasons.any { it.contains("IP address") })
+    }
+
+    @Test fun malformedIpv6LiteralsAreRejected() {
+        assertFalse(UrlRiskAnalyzer.analyze("https://[not-an-ip]/").isValid)
+        assertFalse(UrlRiskAnalyzer.analyze("https://[2001:::1]/").isValid)
+        assertFalse(UrlRiskAnalyzer.analyze("https://[fe80::1%25eth0]/").isValid)
+    }
+
     @Test fun nonHttpSchemesAreRejected() {
         val result = UrlRiskAnalyzer.analyze("javascript:alert(1)")
         assertFalse(result.isValid)

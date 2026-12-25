@@ -1,6 +1,8 @@
 package com.shieldguard.app.security
 
 import java.net.IDN
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.URI
 import java.util.Locale
 
@@ -55,7 +57,19 @@ object UrlRiskAnalyzer {
 
         val host = try {
             if (rawHost.startsWith("[") && rawHost.endsWith("]")) {
-                rawHost.substring(1, rawHost.length - 1).lowercase(Locale.ROOT)
+                val literal = rawHost.substring(1, rawHost.length - 1)
+                // A colon is required before parsing so this call can never trigger DNS.
+                // Zone identifiers are deliberately rejected to keep URL comparison canonical.
+                if (!literal.contains(':') || literal.contains('%')) {
+                    return invalid("IPv6 host format is invalid.")
+                }
+                val address = try {
+                    InetAddress.getByName(literal)
+                } catch (_: Exception) {
+                    return invalid("IPv6 host format is invalid.")
+                }
+                if (address !is Inet6Address) return invalid("IPv6 host format is invalid.")
+                literal.lowercase(Locale.ROOT)
             } else if (rawHost.contains(':')) {
                 return invalid("IPv6 host format is invalid.")
             } else {
