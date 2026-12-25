@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 35
     steps:
       - name: Checkout
@@ -26,20 +26,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-          accept-android-sdk-licenses: true
-      - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Verify preinstalled Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${ANDROID_HOME:?ANDROID_HOME is not set on this runner}"
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/aapt"
+          echo "Android SDK platform 37.2 and Build Tools 37.0.0 are available."
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.8.1'
           cache-provider: basic
       - name: Run unit tests and build both variants
-        run: gradle --no-daemon testOfflineDebugUnitTest assembleOfflineDebug assembleHybridDebug --stacktrace
+        run: gradle --no-daemon --warning-mode all testOfflineDebugUnitTest assembleOfflineDebug assembleHybridDebug --stacktrace
       - name: Verify offline APK has no INTERNET permission
         shell: bash
         run: |
@@ -47,7 +48,6 @@ jobs:
           APK="app/build/outputs/apk/offline/debug/app-offline-debug.apk"
           AAPT="$ANDROID_HOME/build-tools/37.0.0/aapt"
           test -f "$APK"
-          test -x "$AAPT"
           "$AAPT" dump permissions "$APK" | tee offline-permissions.txt
           if grep -q 'android.permission.INTERNET' offline-permissions.txt; then
             echo "ERROR: Offline APK unexpectedly requests INTERNET."
