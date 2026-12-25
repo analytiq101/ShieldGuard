@@ -32,7 +32,7 @@ jobs:
           packages: platform-tools
           accept-android-sdk-licenses: true
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-37" "build-tools;36.0.0"
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/offline/debug/app-offline-debug.apk"
-          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          AAPT="$ANDROID_HOME/build-tools/37.0.0/aapt"
           test -f "$APK"
           test -x "$AAPT"
           "$AAPT" dump permissions "$APK" | tee offline-permissions.txt
