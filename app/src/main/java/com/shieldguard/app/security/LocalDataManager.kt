@@ -3,6 +3,7 @@ package com.shieldguard.app.security
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 
 data class CacheClearResult(
     val success: Boolean,
@@ -20,6 +21,9 @@ object LocalDataManager {
     fun createInspectionTempFile(cacheDir: File): File {
         val root = cacheDir.canonicalFile
         val directory = File(root, INSPECTION_CACHE_DIRECTORY)
+        if (Files.isSymbolicLink(directory.toPath())) {
+            throw IOException("Inspection cache path must not be a symbolic link.")
+        }
         require(directory.canonicalFile.parentFile == root) {
             "Inspection cache directory escaped the app cache directory."
         }
@@ -35,8 +39,13 @@ object LocalDataManager {
     fun clearInspectionCache(cacheDir: File): CacheClearResult {
         val root = cacheDir.canonicalFile
         val directory = File(root, INSPECTION_CACHE_DIRECTORY)
-        if (!directory.exists()) return CacheClearResult(true, 0, 0L)
-
+        val directoryPath = directory.toPath()
+        if (!Files.exists(directoryPath, LinkOption.NOFOLLOW_LINKS)) {
+            return CacheClearResult(true, 0, 0L)
+        }
+        if (Files.isSymbolicLink(directoryPath)) {
+            return CacheClearResult(false, 0, 0L)
+        }
         require(directory.canonicalFile.parentFile == root) {
             "Inspection cache directory escaped the app cache directory."
         }
@@ -48,15 +57,18 @@ object LocalDataManager {
         for (entry in entries) {
             // Only delete regular files created by the APK inspector. Do not follow links
             // or recursively remove unexpected directories.
-            if (!Files.isRegularFile(entry.toPath()) || Files.isSymbolicLink(entry.toPath())) {
+            if (!Files.isRegularFile(entry.toPath(), LinkOption.NOFOLLOW_LINKS) ||
+                Files.isSymbolicLink(entry.toPath())) {
                 return CacheClearResult(false, deletedFiles, deletedBytes)
             }
             val size = entry.length()
-            if (!entry.delete()) return CacheClearResult(false, deletedFiles, deletedBytes)
+            if (!Files.deleteIfExists(entry.toPath())) {
+                return CacheClearResult(false, deletedFiles, deletedBytes)
+            }
             deletedFiles++
             deletedBytes += size
         }
-        val removedDirectory = directory.delete() || !directory.exists()
+        val removedDirectory = Files.deleteIfExists(directoryPath) || !Files.exists(directoryPath)
         return CacheClearResult(removedDirectory, deletedFiles, deletedBytes)
     }
 }

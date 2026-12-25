@@ -33,6 +33,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.Files
 import java.security.MessageDigest
 
 class MainActivity : ComponentActivity() {
@@ -388,6 +390,7 @@ private class ApkInspector(private val context: Context) {
 
     fun inspect(uri: Uri): ApkInspection {
         val tempApk = com.shieldguard.app.security.LocalDataManager.createInspectionTempFile(context.cacheDir)
+        var inspectionFailure: Throwable? = null
         try {
             var copied = 0L
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -396,8 +399,10 @@ private class ApkInspector(private val context: Context) {
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
+                        if (count.toLong() > MAX_APK_BYTES - copied) {
+                            throw IllegalArgumentException("APK exceeds the 200 MB inspection limit.")
+                        }
                         copied += count
-                        require(copied <= MAX_APK_BYTES) { "APK exceeds the 200 MB inspection limit." }
                         output.write(buffer, 0, count)
                     }
                 }
@@ -430,8 +435,20 @@ private class ApkInspector(private val context: Context) {
                         .joinToString("") { b -> "%02X".format(b) }
                 }
             )
+        } catch (failure: Throwable) {
+            inspectionFailure = failure
+            throw failure
         } finally {
-            tempApk.delete()
+            try {
+                Files.deleteIfExists(tempApk.toPath())
+            } catch (cleanupFailure: Exception) {
+                val priorFailure = inspectionFailure
+                if (priorFailure != null) {
+                    priorFailure.addSuppressed(cleanupFailure)
+                } else {
+                    throw IOException("Unable to delete the temporary APK inspection file.", cleanupFailure)
+                }
+            }
         }
     }
 
