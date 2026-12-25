@@ -40,7 +40,20 @@ class SecurityEventLogTest {
             val log = SecurityEventLog(root, TestMacProvider()) { 1000L }
             log.append(SecurityEventType.APP_SCAN_COMPLETED)
             val file = File(root, "shieldguard-security-events-v1.log")
-            file.writeText(file.readText().replace("APP_SCAN_COMPLETED", "URL_CHECK_COMPLETED"))
+            val original = file.readText().trimEnd()
+            val macStart = original.indexOf('.') + 1
+            val changedMacFirstChar = if (original[macStart] == 'A') 'B' else 'A'
+            file.writeText(original.substring(0, macStart) + changedMacFirstChar + original.substring(macStart + 1) + "\n")
+            assertTrue(runCatching { log.read() }.exceptionOrNull() is IOException)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun detectsAnEmptyTruncatedLogWhileKeyRemains() {
+        val root = Files.createTempDirectory("sg-event-empty").toFile()
+        try {
+            val log = SecurityEventLog(root, TestMacProvider()) { 1000L }
+            log.append(SecurityEventType.APP_SCAN_COMPLETED)
+            File(root, "shieldguard-security-events-v1.log").writeText("")
             assertTrue(runCatching { log.read() }.exceptionOrNull() is IOException)
         } finally { root.deleteRecursively() }
     }

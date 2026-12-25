@@ -117,11 +117,8 @@ private fun ShieldGuardHome() {
             apkResult = null
             scope.launch {
                 try {
-                    apkResult = withContext(Dispatchers.IO) {
-                        ApkInspector(context).inspect(uri).also {
-                            runCatching { securityEventLog.append(SecurityEventType.APK_INSPECTION_COMPLETED) }
-                        }
-                    }
+                    apkResult = withContext(Dispatchers.IO) { ApkInspector(context).inspect(uri) }
+                    recordSecurityEvent(SecurityEventType.APK_INSPECTION_COMPLETED)
                 } catch (e: Exception) {
                     apkError = e.message ?: "Unable to inspect this APK."
                 } finally {
@@ -159,12 +156,12 @@ private fun ShieldGuardHome() {
                                         val scanResult = withContext(Dispatchers.IO) {
                                             val found = InstalledAppScanner(context).scan()
                                             val diff = appSnapshotMonitor.compareAndStore(found)
-                                            runCatching { securityEventLog.append(SecurityEventType.APP_SCAN_COMPLETED) }
                                             found to diff
                                         }
                                         apps = scanResult.first
                                         appSnapshotDiff = scanResult.second
                                         scanned = true
+                                        recordSecurityEvent(SecurityEventType.APP_SCAN_COMPLETED)
                                     } catch (t: Exception) {
                                         error = t.message ?: "Unable to scan installed apps."
                                     } finally {

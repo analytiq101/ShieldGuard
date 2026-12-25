@@ -81,6 +81,7 @@ internal class SecurityEventLog(
             throw IOException("Security event log path is not a regular app-private file.")
         }
         if (!macProvider.hasKey()) throw IOException("Security event log exists but its Keystore key is unavailable.")
+        if (file.length() == 0L) throw IOException("Security event log is empty while its Keystore key still exists.")
         if (file.length() > MAX_FILE_BYTES) throw IOException("Security event log exceeds its size limit.")
 
         val events = ArrayList<SecurityEvent>()
