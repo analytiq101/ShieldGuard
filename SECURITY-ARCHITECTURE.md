@@ -44,6 +44,7 @@
 - Persist privacy-minimal app snapshots: package identity, signer digest, version, requested permissions, runtime grants, and selected special access.
 - Compare snapshots and explain newly added permissions or changed signers. Do not label an app malicious solely because it requests a sensitive permission.
 - Keep scores explainable and testable; avoid opaque ML scores.
+- **Implemented in the current batch:** app-private, backup-excluded snapshots; deterministic diffs for installs/removals, version changes, signer changes, newly requested permissions, newly granted runtime permissions, and newly active special access. The UI labels these as review signals, not malware verdicts.
 
 ### Batch E — indicator database and provenance (high)
 - Consider a compact local indicator schema with source, confidence, first-seen/last-seen, expiry, and provenance.
@@ -86,3 +87,10 @@ A feature is not complete because code compiles. Each batch needs:
 The bounded APK archive preflight is now implemented in `ApkArchiveParser`, `ApkArchiveAnalysisService` and `IsolatedApkArchiveInspector`. The service runs under an isolated UID with no declared permissions, accepts only a read-only file descriptor, enforces archive/entry/count/ratio/total-size/time limits, validates local and central directory consistency, verifies selected manifest/DEX/ELF entry CRCs and basic headers, and does not extract arbitrary files. The normal package metadata and signer fingerprint are read only after this preflight succeeds.
 
 Build #29 passed the previous signed-feed and AppOps batch (50 unit tests; all four APK variants; no lint warnings). Batch B validation is pending the next grouped CI run. YARA-X is the next planned batch; no malware-detection claim is made until its rules and test fixtures are implemented and validated.
+
+
+## Implementation checkpoint — Batch D
+
+Installed-app scans now compare a privacy-minimal snapshot with the previous explicit scan. The baseline stores package identity, version name, signer SHA-256, requested permissions, runtime grants, and active special access in app-private SharedPreferences. Android backup is disabled for the application. The UI reports added/removed apps and security-relevant changes without assigning malware labels. A first scan creates the baseline and does not incorrectly label every installed app as newly installed.
+
+Pure unit tests cover first baseline, unchanged inventory, app install/removal, signer changes, unavailable signer fingerprints, newly requested permissions, newly granted runtime permissions, active special access, and version changes. Validation is pending the next grouped CI run.
