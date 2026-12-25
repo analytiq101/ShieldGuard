@@ -32,6 +32,8 @@ import com.shieldguard.app.security.RiskLevel
 import com.shieldguard.app.security.PermissionGrantClassifier
 import com.shieldguard.app.security.ThreatFeedRepository
 import com.shieldguard.app.security.ThreatFeedSnapshot
+import com.shieldguard.app.security.SecurityEventLog
+import com.shieldguard.app.security.SecurityEventType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,6 +75,28 @@ private fun ShieldGuardHome() {
     var threatFeedLoaded by remember { mutableStateOf(false) }
     var threatFeedUpdating by remember { mutableStateOf(false) }
     var threatFeedStatus by remember { mutableStateOf("Loading the local threat database…") }
+    val securityEventLog = remember(context) { SecurityEventLog(context.filesDir) }
+    var eventLogStatus by remember { mutableStateOf("Checking local event-log integrity…") }
+
+    LaunchedEffect(securityEventLog) {
+        eventLogStatus = withContext(Dispatchers.IO) {
+            runCatching { securityEventLog.read() }.fold(
+                { "Integrity verified • ${it.size} local event(s)." },
+                { "Integrity warning • ${it.message ?: "event log unavailable"}" }
+            )
+        }
+    }
+
+    fun recordSecurityEvent(type: SecurityEventType) {
+        scope.launch(Dispatchers.IO) {
+            val result = runCatching { securityEventLog.append(type) }
+            val message = result.fold(
+                { "Integrity verified • ${it.size} local event(s)." },
+                { "Integrity warning • ${it.message ?: "event log unavailable"}" }
+            )
+            withContext(Dispatchers.Main) { eventLogStatus = message }
+        }
+    }
 
     LaunchedEffect(threatFeedRepository) {
         threatFeedSnapshot = withContext(Dispatchers.IO) { threatFeedRepository.currentFeed() }
@@ -94,7 +118,9 @@ private fun ShieldGuardHome() {
             scope.launch {
                 try {
                     apkResult = withContext(Dispatchers.IO) {
-                        ApkInspector(context).inspect(uri)
+                        ApkInspector(context).inspect(uri).also {
+                            runCatching { securityEventLog.append(SecurityEventType.APK_INSPECTION_COMPLETED) }
+                        }
                     }
                 } catch (e: Exception) {
                     apkError = e.message ?: "Unable to inspect this APK."
@@ -133,6 +159,7 @@ private fun ShieldGuardHome() {
                                         val scanResult = withContext(Dispatchers.IO) {
                                             val found = InstalledAppScanner(context).scan()
                                             val diff = appSnapshotMonitor.compareAndStore(found)
+                                            runCatching { securityEventLog.append(SecurityEventType.APP_SCAN_COMPLETED) }
                                             found to diff
                                         }
                                         apps = scanResult.first
@@ -183,7 +210,7 @@ private fun ShieldGuardHome() {
                             "Declared expanded size: ${result.archiveSummary.totalUncompressedBytes / (1024 * 1024)} MB",
                             style = MaterialTheme.typography.bodySmall
                         )
-                        result.signerSha256?.let { Text("Signer SHA-256: $it", style = MaterialTheme.typography.bodySmall) }
+                        result.signerSha256?.let { Text("Signer-set fingerprint: $it", style = MaterialTheme.typography.bodySmall) }
                         if (result.permissions.isNotEmpty()) {
                             Text("Requested permissions", style = MaterialTheme.typography.titleSmall)
                             result.permissions.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
@@ -260,7 +287,12 @@ private fun ShieldGuardHome() {
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(
-                        onClick = { urlAssessment = com.shieldguard.app.security.UrlRiskAnalyzer.analyze(urlInput, threatFeedSnapshot?.urlHashes.orEmpty()) },
+                        onClick = {
+                            urlAssessment = com.shieldguard.app.security.UrlRiskAnalyzer.analyze(
+                                urlInput, threatFeedSnapshot?.urlHashes.orEmpty()
+                            )
+                            recordSecurityEvent(SecurityEventType.URL_CHECK_COMPLETED)
+                        },
                         enabled = urlInput.isNotBlank() && threatFeedLoaded,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Check URL on this device") }
@@ -314,6 +346,7 @@ private fun ShieldGuardHome() {
                                 try {
                                     val result = withContext(Dispatchers.IO) { threatFeedRepository.update() }
                                     threatFeedSnapshot = result.snapshot
+                                    recordSecurityEvent(SecurityEventType.THREAT_FEED_UPDATE_COMPLETED)
                                     urlAssessment = null
                                     threatFeedStatus = if (result.changed) {
                                         "Verified and stored feed version " + result.snapshot.version + "."
@@ -335,6 +368,17 @@ private fun ShieldGuardHome() {
         item {
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Local security event log", style = MaterialTheme.typography.titleLarge)
+                    Text("Records only event categories and timestamps. No URLs, app names, package IDs, file names, permissions, or scan details are stored.")
+                    Text(eventLogStatus, style = MaterialTheme.typography.bodySmall)
+                    Text("The HMAC chain detects record edits and reordering. App-private storage cannot prove that a valid log tail was not truncated; this is not a remote or forensic audit service.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Privacy and local data", style = MaterialTheme.typography.titleLarge)
                     Text("Installed-app and URL results stay in memory only. APK inspection uses a temporary file that is deleted when inspection finishes.")
                     Button(
@@ -342,6 +386,7 @@ private fun ShieldGuardHome() {
                             val cleanup = runCatching {
                                 com.shieldguard.app.security.LocalDataManager.clearInspectionCache(context.cacheDir)
                             }
+                            recordSecurityEvent(SecurityEventType.INSPECTION_CACHE_CLEARED)
                             apps = emptyList()
                             scanned = false
                             scanning = false
@@ -510,7 +555,7 @@ private fun AppResultCard(app: InstalledApp) {
                 Text("• " + it, style = MaterialTheme.typography.bodySmall)
             }
             app.signerSha256?.let {
-                Text("Signer SHA-256: " + it.take(24) + "…", style = MaterialTheme.typography.labelSmall)
+                Text("Signer-set fingerprint: " + it.take(24) + "…", style = MaterialTheme.typography.labelSmall)
             }
             Text(
                 "Runtime grants use Android's permission flags. Overlay and app-install special access are checked separately through Android AppOps; declared requests alone do not mean access is active.",
