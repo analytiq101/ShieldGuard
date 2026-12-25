@@ -96,6 +96,7 @@ class AppSnapshotMonitor(context: Context) {
 
     private fun readPrevious(): Map<String, AppSnapshotRecord>? {
         val raw = preferences.getString(KEY_SNAPSHOT, null) ?: return null
+        if (raw.length > MAX_SNAPSHOT_BYTES) return null
         return try {
             val array = JSONArray(raw)
             require(array.length() <= MAX_APP_RECORDS)
@@ -103,11 +104,14 @@ class AppSnapshotMonitor(context: Context) {
             for (index in 0 until array.length()) {
                 val item = array.getJSONObject(index)
                 val packageName = item.getString("package")
-                require(packageName.isNotBlank() && packageName.length <= 255)
+                require(packageName.isNotBlank() && packageName.length <= MAX_FIELD_LENGTH)
+                val versionName = item.optString("version", "Unknown")
+                val signer = item.optString("signer").takeIf { it.isNotBlank() }
+                require(versionName.length <= MAX_FIELD_LENGTH && (signer == null || signer.length <= 128))
                 val snapshot = AppSnapshotRecord(
                     packageName,
-                    item.optString("version", "Unknown"),
-                    item.optString("signer").takeIf { it.isNotBlank() },
+                    versionName,
+                    signer,
                     item.stringSet("requested"),
                     item.stringSet("granted"),
                     item.stringSet("special")
