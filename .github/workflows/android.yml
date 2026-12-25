@@ -78,6 +78,16 @@ jobs:
             echo "ERROR: VPN or Accessibility service declaration is not allowed in ShieldGuard."
             exit 1
           fi
+      - name: Upload lint diagnostics when validation fails
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ShieldGuard-lint-diagnostics
+          if-no-files-found: warn
+          path: |
+            app/build/reports/lint-results-*.html
+            app/build/reports/lint-results-*.sarif
+            app/build/reports/lint-results-*.xml
       - name: Upload APKs and test reports
         uses: actions/upload-artifact@v6
         with:
