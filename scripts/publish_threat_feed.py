@@ -8,6 +8,7 @@ import base64
 import datetime as dt
 import gzip
 import hashlib
+import io
 import json
 import re
 import subprocess
@@ -21,6 +22,11 @@ USER_AGENT = "ShieldGuard-ThreatFeed/0.1 (https://github.com/analytiq101/ShieldG
 MAX_SOURCE_BYTES = 100 * 1024 * 1024
 MAX_URL_HASHES = 50_000
 MAX_CANONICAL_URL_LENGTH = 2048
+MAX_COMPRESSED_FEED_BYTES = 5 * 1024 * 1024
+MAX_UNCOMPRESSED_FEED_BYTES = 12 * 1024 * 1024
+PINNED_PUBLIC_KEY_DER_BASE64 = (
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEicByL/D49LrFEEWQ/jSQx1Zjzn049JalFfFKPShP4k8Mfh9oCS++oJyhv7C5qrStbX9ecn2v6gC3zGnVifgZDA=="
+)
 
 
 def canonicalize_url(value: str) -> str | None:
@@ -112,23 +118,87 @@ def build_payload(url_hashes: list[str], generated_at: str) -> bytes:
         "urlHashes": sorted(url_hashes),
     }
     raw = json.dumps(document, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
-    return gzip.compress(raw, mtime=0)
+    if len(raw) > MAX_UNCOMPRESSED_FEED_BYTES:
+        raise ValueError("Threat-feed payload exceeds the uncompressed size limit.")
+    compressed = gzip.compress(raw, mtime=0)
+    if len(compressed) > MAX_COMPRESSED_FEED_BYTES:
+        raise ValueError("Threat-feed payload exceeds the compressed size limit.")
+    return compressed
 
 
-def current_feed_state(path: Path) -> tuple[int, set[str]]:
+def _verify_signature(payload: bytes, digest: str, version: int, signature: bytes,
+                      public_key_pem: Path, temp_dir: Path) -> None:
+    statement_path = temp_dir / "statement.txt"
+    signature_path = temp_dir / "signature.der"
+    statement_path.write_bytes(
+        f"SHIELDGUARD-THREAT-FEED\n1\n{version}\n{digest}".encode("utf-8")
+    )
+    signature_path.write_bytes(signature)
+    subprocess.run(
+        ["openssl", "dgst", "-sha256", "-verify", str(public_key_pem),
+         "-signature", str(signature_path), str(statement_path)],
+        check=True, capture_output=True,
+    )
+
+
+def current_feed_state(path: Path, private_key: Path) -> tuple[int, set[str]]:
+    """Trust existing feed state only after digest, signature and payload validation."""
     if not path.exists():
         return 0, set()
+    if path.stat().st_size > MAX_COMPRESSED_FEED_BYTES * 2:
+        raise ValueError("Existing threat-feed envelope exceeds the size limit.")
     envelope = json.loads(path.read_text(encoding="utf-8"))
-    version = int(envelope["version"])
-    compressed = base64.b64decode(envelope["payload"], validate=True)
-    if hashlib.sha256(compressed).hexdigest() != envelope.get("payloadSha256"):
+    if not isinstance(envelope, dict) or envelope.get("schemaVersion") != 1:
+        raise ValueError("Existing threat-feed envelope has an unsupported schema.")
+    version = envelope.get("version")
+    if isinstance(version, bool) or not isinstance(version, int) or version <= 0:
+        raise ValueError("Existing threat-feed version is invalid.")
+    try:
+        compressed = base64.b64decode(envelope["payload"], validate=True)
+        signature = base64.b64decode(envelope["signature"], validate=True)
+    except (KeyError, ValueError, TypeError) as exc:
+        raise ValueError("Existing threat-feed encoding is invalid.") from exc
+    digest = envelope.get("payloadSha256")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("Existing threat-feed digest format is invalid.")
+    if not compressed or len(compressed) > MAX_COMPRESSED_FEED_BYTES:
+        raise ValueError("Existing threat-feed compressed payload exceeds the size limit.")
+    if not 8 <= len(signature) <= 80:
+        raise ValueError("Existing threat-feed signature size is invalid.")
+    if hashlib.sha256(compressed).hexdigest() != digest:
         raise ValueError("Existing threat-feed digest is invalid.")
-    document = json.loads(gzip.decompress(compressed))
-    if document.get("schemaVersion") != 1 or document.get("source") != "PhishTank":
-        raise ValueError("Existing threat-feed payload has an unsupported schema.")
+
+    with tempfile.TemporaryDirectory(prefix="shieldguard-feed-verify-") as temp:
+        temp_dir = Path(temp)
+        public_key = temp_dir / "public.pem"
+        subprocess.run(
+            ["openssl", "pkey", "-in", str(private_key), "-pubout", "-out", str(public_key)],
+            check=True, capture_output=True,
+        )
+        _verify_signature(compressed, digest, version, signature, public_key, temp_dir)
+
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(compressed), mode="rb") as stream:
+            raw = stream.read(MAX_UNCOMPRESSED_FEED_BYTES + 1)
+    except (OSError, EOFError) as exc:
+        raise ValueError("Existing threat-feed gzip payload is invalid.") from exc
+    if not raw or len(raw) > MAX_UNCOMPRESSED_FEED_BYTES:
+        raise ValueError("Existing threat-feed uncompressed payload exceeds the size limit.")
+    document = json.loads(raw)
+    if not isinstance(document, dict) or document.get("schemaVersion") != 1 or document.get("source") != "PhishTank":
+        raise ValueError("Existing signed feed payload has an unsupported schema.")
+    generated_at = document.get("generatedAt")
+    try:
+        if not isinstance(generated_at, str):
+            raise ValueError
+        dt.datetime.fromisoformat(generated_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("Existing signed feed timestamp is invalid.") from exc
     hashes = document.get("urlHashes")
-    if not isinstance(hashes, list) or any(not isinstance(value, str) for value in hashes):
-        raise ValueError("Existing signed feed payload is malformed.")
+    if (not isinstance(hashes, list) or len(hashes) > MAX_URL_HASHES or
+            any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value) for value in hashes) or
+            len(set(hashes)) != len(hashes)):
+        raise ValueError("Existing signed feed URL hash list is malformed.")
     return version, set(hashes)
 
 
@@ -161,6 +231,18 @@ def sign_envelope(payload: bytes, version: int, private_key: Path) -> bytes:
     return (json.dumps(envelope, separators=(",", ":")) + "\n").encode("utf-8")
 
 
+def assert_pinned_signing_key(private_key: Path) -> None:
+    with tempfile.TemporaryDirectory(prefix="shieldguard-feed-key-") as temp:
+        public_der = Path(temp) / "public.der"
+        subprocess.run(
+            ["openssl", "pkey", "-in", str(private_key), "-pubout", "-outform", "DER", "-out", str(public_der)],
+            check=True, capture_output=True,
+        )
+        actual = base64.b64encode(public_der.read_bytes()).decode("ascii")
+    if actual != PINNED_PUBLIC_KEY_DER_BASE64:
+        raise ValueError("Configured signing key does not match the public key pinned in the Android app.")
+
+
 def fetch_phishtank() -> bytes:
     request = Request(PHISHTANK_URL, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     with urlopen(request, timeout=60) as response:
@@ -170,13 +252,14 @@ def fetch_phishtank() -> bytes:
             raise ValueError("PhishTank redirected to an unexpected destination.")
         raw = response.read(MAX_SOURCE_BYTES + 1)
     if len(raw) > MAX_SOURCE_BYTES:
-        raise ValueError("PhishTank source exceeds the configured size limit.")
+        raise ValueError("PhishTank source exceeds the source size limit.")
     return raw
 
 
 def publish(private_key: Path, output: Path) -> bool:
+    assert_pinned_signing_key(private_key)
     hashes = parse_phishtank(fetch_phishtank())
-    current_version, current_hashes = current_feed_state(output)
+    current_version, current_hashes = current_feed_state(output, private_key)
     if current_hashes and len(hashes) < max(100, len(current_hashes) // 10):
         raise ValueError("New feed is unexpectedly much smaller; preserving the last-known-good feed.")
     if set(hashes) == current_hashes:
