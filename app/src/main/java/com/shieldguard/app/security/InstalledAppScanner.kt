@@ -82,7 +82,8 @@ class InstalledAppScanner(private val context: Context) {
             PermissionGrantClassifier.SYSTEM_ALERT_WINDOW ->
                 AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW
             PermissionGrantClassifier.REQUEST_INSTALL_PACKAGES ->
-                AppOpsManager.OPSTR_REQUEST_INSTALL_PACKAGES
+                // Android keeps this operation string hidden from the public SDK surface.
+                "android:request_install_packages"
             else -> return false
         }
         return try {
