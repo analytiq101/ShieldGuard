@@ -311,7 +311,18 @@ private fun AppResultCard(app: InstalledApp) {
             Text("Version: " + app.versionName + " • " +
                 (if (app.isSystemApp) "System app" else "User app"))
             Text("Declared permission requests: " + app.requestedPermissions.size)
-            Text("Granted-permission risk indicators: " + app.risk.indicators.size)
+            Text("Granted runtime permissions: " + app.grantedPermissions.size)
+            Text("Declared special access: " + app.declaredSpecialAccessPermissions.size)
+            Text("Active special access confirmed by Android: " + app.activeSpecialAccessPermissions.size)
+            app.activeSpecialAccessPermissions.forEach { permission ->
+                val label = when (permission) {
+                    PermissionGrantClassifier.SYSTEM_ALERT_WINDOW -> "Overlay access is active"
+                    PermissionGrantClassifier.REQUEST_INSTALL_PACKAGES -> "Install-unknown-apps access is active"
+                    else -> permission
+                }
+                Text("• " + label, style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Risk indicators: " + app.risk.indicators.size)
             app.risk.indicators.take(4).forEach {
                 Text("• " + it, style = MaterialTheme.typography.bodySmall)
             }
@@ -319,7 +330,7 @@ private fun AppResultCard(app: InstalledApp) {
                 Text("Signer SHA-256: " + it.take(24) + "…", style = MaterialTheme.typography.labelSmall)
             }
             Text(
-                "Risk score uses Android's current permission-grant flags. Requested permissions alone do not mean access has been granted.",
+                "Runtime grants use Android's permission flags. Overlay and app-install special access are checked separately through Android AppOps; declared requests alone do not mean access is active.",
                 style = MaterialTheme.typography.bodySmall
             )
             val context = LocalContext.current

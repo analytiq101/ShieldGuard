@@ -3,6 +3,29 @@ package com.shieldguard.app.security
 enum class RiskLevel { LOW, MODERATE, HIGH }
 data class AppRisk(val level: RiskLevel, val score: Int, val indicators: List<String>)
 
+object PermissionGrantClassifier {
+    const val SYSTEM_ALERT_WINDOW = "android.permission.SYSTEM_ALERT_WINDOW"
+    const val REQUEST_INSTALL_PACKAGES = "android.permission.REQUEST_INSTALL_PACKAGES"
+
+    private val specialAccessPermissions = setOf(
+        SYSTEM_ALERT_WINDOW,
+        REQUEST_INSTALL_PACKAGES
+    )
+
+    /** Runtime grants come from PackageInfo flags; special access is checked through AppOps. */
+    fun runtimeGranted(
+        requestedPermissions: List<String>,
+        permissionFlags: IntArray
+    ): List<String> = requestedPermissions.filterIndexed { index, permission ->
+        permission !in specialAccessPermissions &&
+            ((permissionFlags.getOrNull(index) ?: 0) and
+                android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+    }
+
+    fun declaredSpecialAccess(requestedPermissions: List<String>): List<String> =
+        requestedPermissions.filter { it in specialAccessPermissions }.distinct()
+}
+
 object AppRiskAnalyzer {
     private val sensitivePermissions = linkedMapOf(
         "android.permission.READ_SMS" to "Can read SMS messages",
@@ -14,28 +37,34 @@ object AppRiskAnalyzer {
         "android.permission.CAMERA" to "Can access the camera",
         "android.permission.ACCESS_FINE_LOCATION" to "Can access precise location",
         "android.permission.ACCESS_BACKGROUND_LOCATION" to "Can access location in background",
-        "android.permission.REQUEST_INSTALL_PACKAGES" to "Can request installation of other apps",
-        "android.permission.SYSTEM_ALERT_WINDOW" to "Can draw over other apps"
+        PermissionGrantClassifier.REQUEST_INSTALL_PACKAGES to "Can request installation of other apps",
+        PermissionGrantClassifier.SYSTEM_ALERT_WINDOW to "Can draw over other apps"
     )
 
-    fun analyze(requestedPermissions: Collection<String>): AppRisk {
-        val matches = requestedPermissions.toSet().intersect(sensitivePermissions.keys)
+    /** Only pass runtime grants and special access confirmed active by AppOps. */
+    fun analyze(
+        grantedRuntimePermissions: Collection<String>,
+        activeSpecialAccessPermissions: Collection<String> = emptyList()
+    ): AppRisk {
+        val matches = (grantedRuntimePermissions + activeSpecialAccessPermissions)
+            .toSet()
+            .intersect(sensitivePermissions.keys)
         val indicators = matches.mapNotNull(sensitivePermissions::get).toMutableList()
         val hasSms = matches.any { it in setOf(
             "android.permission.READ_SMS",
             "android.permission.RECEIVE_SMS",
             "android.permission.SEND_SMS"
         ) }
-        val hasOverlay = "android.permission.SYSTEM_ALERT_WINDOW" in matches
-        val hasInstall = "android.permission.REQUEST_INSTALL_PACKAGES" in matches
+        val hasOverlay = PermissionGrantClassifier.SYSTEM_ALERT_WINDOW in matches
+        val hasInstall = PermissionGrantClassifier.REQUEST_INSTALL_PACKAGES in matches
         var score = matches.size * 8
         if (hasSms && hasOverlay) {
             score += 18
-            indicators += "SMS access combined with overlay capability deserves review"
+            indicators += "SMS access combined with active overlay access deserves review"
         }
         if (hasInstall && hasOverlay) {
             score += 12
-            indicators += "Overlay plus app-install capability deserves review"
+            indicators += "Active overlay plus app-install access deserves review"
         }
         score = score.coerceAtMost(100)
         val level = when {

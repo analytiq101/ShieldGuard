@@ -1,5 +1,6 @@
 package com.shieldguard.app.security
 
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -14,6 +15,8 @@ data class InstalledApp(
     val signerSha256: String?,
     val requestedPermissions: List<String>,
     val grantedPermissions: List<String>,
+    val declaredSpecialAccessPermissions: List<String>,
+    val activeSpecialAccessPermissions: List<String>,
     val risk: AppRisk
 )
 
@@ -21,6 +24,7 @@ class InstalledAppScanner(private val context: Context) {
     @Suppress("DEPRECATION")
     fun scan(): List<InstalledApp> {
         val pm = context.packageManager
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         val packages = if (Build.VERSION.SDK_INT >= 33) {
             pm.getInstalledPackages(
                 PackageManager.PackageInfoFlags.of(
@@ -38,8 +42,13 @@ class InstalledAppScanner(private val context: Context) {
             val appInfo = info.applicationInfo ?: return@mapNotNull null
             val permissions = info.requestedPermissions?.toList().orEmpty()
             val permissionFlags = info.requestedPermissionsFlags ?: intArrayOf()
-            val grantedPermissions = permissions.filterIndexed { index, _ ->
-                ((permissionFlags.getOrNull(index) ?: 0) and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+            val grantedPermissions = PermissionGrantClassifier.runtimeGranted(
+                permissions,
+                permissionFlags
+            )
+            val declaredSpecial = PermissionGrantClassifier.declaredSpecialAccess(permissions)
+            val activeSpecial = declaredSpecial.filter { permission ->
+                isSpecialAccessAllowed(appOps, permission, appInfo.uid, info.packageName)
             }
             val certificates = if (Build.VERSION.SDK_INT >= 28) {
                 info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }
@@ -56,9 +65,33 @@ class InstalledAppScanner(private val context: Context) {
                 signerSha256 = signer,
                 requestedPermissions = permissions,
                 grantedPermissions = grantedPermissions,
-                risk = AppRiskAnalyzer.analyze(grantedPermissions)
+                declaredSpecialAccessPermissions = declaredSpecial,
+                activeSpecialAccessPermissions = activeSpecial,
+                risk = AppRiskAnalyzer.analyze(grantedPermissions, activeSpecial)
             )
         }.sortedWith(compareByDescending<InstalledApp> { it.risk.score }.thenBy { it.label.lowercase() })
+    }
+
+    private fun isSpecialAccessAllowed(
+        appOps: AppOpsManager,
+        permission: String,
+        uid: Int,
+        packageName: String
+    ): Boolean {
+        val operation = when (permission) {
+            PermissionGrantClassifier.SYSTEM_ALERT_WINDOW ->
+                AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW
+            PermissionGrantClassifier.REQUEST_INSTALL_PACKAGES ->
+                AppOpsManager.OPSTR_REQUEST_INSTALL_PACKAGES
+            else -> return false
+        }
+        return try {
+            appOps.checkOpNoThrow(operation, uid, packageName) == AppOpsManager.MODE_ALLOWED
+        } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     private fun sha256(bytes: ByteArray): String =

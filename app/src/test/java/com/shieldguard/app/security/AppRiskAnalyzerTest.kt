@@ -12,32 +12,60 @@ class AppRiskAnalyzerTest {
         assertTrue(result.indicators.isEmpty())
     }
 
-    @Test fun oneSensitivePermissionIsLowAndExplained() {
+    @Test fun oneGrantedRuntimePermissionIsLowAndExplained() {
         val result = AppRiskAnalyzer.analyze(listOf("android.permission.CAMERA"))
         assertEquals(RiskLevel.LOW, result.level)
         assertEquals(8, result.score)
         assertEquals(1, result.indicators.size)
     }
 
+    @Test fun specialAccessIsNotInferredFromDeclaredPermission() {
+        val result = AppRiskAnalyzer.analyze(
+            grantedRuntimePermissions = emptyList(),
+            activeSpecialAccessPermissions = emptyList()
+        )
+        assertEquals(0, result.score)
+        assertTrue(result.indicators.isEmpty())
+    }
+
+    @Test fun activeSpecialAccessContributesToRisk() {
+        val result = AppRiskAnalyzer.analyze(
+            grantedRuntimePermissions = emptyList(),
+            activeSpecialAccessPermissions = listOf(
+                PermissionGrantClassifier.SYSTEM_ALERT_WINDOW
+            )
+        )
+        assertEquals(8, result.score)
+        assertEquals(1, result.indicators.size)
+    }
+
     @Test fun multipleSensitivePermissionsRequireReview() {
-        val result = AppRiskAnalyzer.analyze(listOf(
-            "android.permission.READ_SMS",
-            "android.permission.RECEIVE_SMS",
-            "android.permission.SYSTEM_ALERT_WINDOW"
-        ))
+        val result = AppRiskAnalyzer.analyze(
+            grantedRuntimePermissions = listOf(
+                "android.permission.READ_SMS",
+                "android.permission.RECEIVE_SMS"
+            ),
+            activeSpecialAccessPermissions = listOf(
+                PermissionGrantClassifier.SYSTEM_ALERT_WINDOW
+            )
+        )
         assertEquals(RiskLevel.MODERATE, result.level)
         assertTrue(result.score >= 20)
     }
 
     @Test fun highRiskCombinationIsFlagged() {
-        val result = AppRiskAnalyzer.analyze(listOf(
-            "android.permission.READ_SMS",
-            "android.permission.SEND_SMS",
-            "android.permission.RECEIVE_SMS",
-            "android.permission.SYSTEM_ALERT_WINDOW",
-            "android.permission.REQUEST_INSTALL_PACKAGES",
-            "android.permission.CAMERA"
-        ))
+        val result = AppRiskAnalyzer.analyze(
+            grantedRuntimePermissions = listOf(
+                "android.permission.READ_SMS",
+                "android.permission.SEND_SMS",
+                "android.permission.RECEIVE_SMS",
+                "android.permission.CAMERA"
+            ),
+            activeSpecialAccessPermissions = listOf(
+                PermissionGrantClassifier.SYSTEM_ALERT_WINDOW,
+                PermissionGrantClassifier.REQUEST_INSTALL_PACKAGES
+            )
+        )
         assertEquals(RiskLevel.HIGH, result.level)
     }
 
@@ -47,5 +75,34 @@ class AppRiskAnalyzerTest {
             "android.permission.CAMERA", "android.permission.CAMERA"
         ))
         assertEquals(once.score, twice.score)
+    }
+
+    @Test fun runtimeGrantClassifierUsesMatchingPermissionFlagAndExcludesSpecialAccess() {
+        val requested = listOf(
+            "android.permission.CAMERA",
+            PermissionGrantClassifier.SYSTEM_ALERT_WINDOW,
+            "android.permission.READ_CONTACTS"
+        )
+        val flags = intArrayOf(
+            android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED,
+            android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED,
+            0
+        )
+        assertEquals(
+            listOf("android.permission.CAMERA"),
+            PermissionGrantClassifier.runtimeGranted(requested, flags)
+        )
+        assertEquals(
+            listOf(PermissionGrantClassifier.SYSTEM_ALERT_WINDOW),
+            PermissionGrantClassifier.declaredSpecialAccess(requested)
+        )
+    }
+
+    @Test fun missingPermissionFlagsFailClosed() {
+        val requested = listOf(
+            "android.permission.CAMERA",
+            "android.permission.READ_CONTACTS"
+        )
+        assertTrue(PermissionGrantClassifier.runtimeGranted(requested, intArrayOf()).isEmpty())
     }
 }
