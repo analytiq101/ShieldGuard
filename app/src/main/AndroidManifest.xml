@@ -15,6 +15,11 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
+        <service
+            android:name=".security.ApkArchiveAnalysisService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":apk_parser" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -1,0 +1,110 @@
+package com.shieldguard.app.security
+
+import android.app.Service
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Message
+import android.os.Messenger
+import android.os.ParcelFileDescriptor
+import android.os.RemoteException
+import android.system.Os
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Isolated, permissionless process. It receives only a read-only file descriptor over Binder. */
+class ApkArchiveAnalysisService : Service() {
+    private lateinit var worker: HandlerThread
+    private lateinit var messenger: Messenger
+
+    override fun onCreate() {
+        super.onCreate()
+        worker = HandlerThread("shieldguard-apk-parser").apply { start() }
+        messenger = Messenger(Handler(worker.looper) { message ->
+            if (message.what != MSG_ANALYZE) return@Handler false
+            val replyTo = message.replyTo
+            @Suppress("DEPRECATION")
+            val descriptor = message.data.getParcelable<ParcelFileDescriptor>(KEY_DESCRIPTOR)
+            val sent = AtomicBoolean(false)
+            fun reply(block: Bundle.() -> Unit) {
+                if (!sent.compareAndSet(false, true)) return
+                val response = Message.obtain(null, MSG_RESULT)
+                response.data = Bundle().apply(block)
+                try { replyTo?.send(response) } catch (_: RemoteException) { }
+            }
+            if (descriptor == null || replyTo == null) {
+                reply { putBoolean(KEY_SUCCESS, false); putString(KEY_ERROR, "Parser request was incomplete.") }
+                descriptor?.close()
+                return@Handler true
+            }
+            try {
+                val summary = descriptor.use { ApkArchiveParser.inspect(ParcelFileDescriptorReader(it)) }
+                reply {
+                    putBoolean(KEY_SUCCESS, true)
+                    putInt(KEY_ENTRY_COUNT, summary.entryCount)
+                    putInt(KEY_DEX_COUNT, summary.dexFileCount)
+                    putInt(KEY_NATIVE_COUNT, summary.nativeLibraryCount)
+                    putLong(KEY_TOTAL_BYTES, summary.totalUncompressedBytes)
+                    putInt(KEY_MANIFEST_BYTES, summary.manifestBytes)
+                    putLong(KEY_DEX_BYTES, summary.dexBytes)
+                    putLong(KEY_NATIVE_BYTES, summary.nativeLibraryBytes)
+                }
+            } catch (failure: Exception) {
+                reply {
+                    putBoolean(KEY_SUCCESS, false)
+                    putString(KEY_ERROR, failure.message ?: "APK archive preflight failed.")
+                }
+                runCatching { descriptor.close() }
+            }
+            true
+        })
+    }
+
+    override fun onBind(intent: Intent?): IBinder = messenger.binder
+
+    override fun onDestroy() {
+        worker.quitSafely()
+        super.onDestroy()
+    }
+
+    private class ParcelFileDescriptorReader(
+        private val descriptor: ParcelFileDescriptor
+    ) : RandomAccessReader {
+        override val size: Long = descriptor.statSize
+
+        override fun readAt(offset: Long, length: Int): ByteArray {
+            if (offset < 0L || length < 0 || offset > size - length) {
+                throw IOException("APK parser attempted to read outside the supplied file.")
+            }
+            val result = ByteArray(length)
+            var read = 0
+            while (read < length) {
+                val count = try {
+                    Os.pread(descriptor.fileDescriptor, result, read, length - read, offset + read)
+                } catch (failure: Exception) {
+                    throw IOException("Unable to read the APK file descriptor.", failure)
+                }
+                if (count <= 0) throw IOException("APK file ended during a bounded read.")
+                read += count
+            }
+            return result
+        }
+    }
+
+    companion object {
+        const val MSG_ANALYZE = 1
+        const val MSG_RESULT = 2
+        const val KEY_DESCRIPTOR = "apk_fd"
+        const val KEY_SUCCESS = "success"
+        const val KEY_ERROR = "error"
+        const val KEY_ENTRY_COUNT = "entry_count"
+        const val KEY_DEX_COUNT = "dex_count"
+        const val KEY_NATIVE_COUNT = "native_count"
+        const val KEY_TOTAL_BYTES = "total_bytes"
+        const val KEY_MANIFEST_BYTES = "manifest_bytes"
+        const val KEY_DEX_BYTES = "dex_bytes"
+        const val KEY_NATIVE_BYTES = "native_bytes"
+    }
+}

@@ -2,15 +2,12 @@ package com.shieldguard.app
 
 import android.content.Context
 import android.content.ActivityNotFoundException
-import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
 import android.content.Intent
 import android.provider.Settings
 import android.net.Uri
 import androidx.core.net.toUri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -25,6 +22,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.shieldguard.app.security.ApkInspection
+import com.shieldguard.app.security.ApkInspector
 import com.shieldguard.app.security.InstalledApp
 import com.shieldguard.app.security.InstalledAppScanner
 import com.shieldguard.app.security.RiskLevel
@@ -34,11 +33,6 @@ import com.shieldguard.app.security.ThreatFeedSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.nio.file.Files
-import java.security.MessageDigest
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -166,6 +160,19 @@ private fun ShieldGuardHome() {
                         Text("Version: ${result.versionName} (${result.versionCode})")
                         Text("SDK range: min ${result.minSdk} • target ${result.targetSdk}")
                         Text("Requested permissions: ${result.permissions.size}")
+                        Text(
+                            "Isolated archive preflight: ${result.archiveSummary.entryCount} ZIP entries • " +
+                                "${result.archiveSummary.dexFileCount} DEX files • " +
+                                "${result.archiveSummary.nativeLibraryCount} native libraries"
+                        )
+                        Text(
+                            "The manifest and any DEX/native entries passed bounded decompression, CRC and header checks in an isolated process.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            "Declared expanded size: ${result.archiveSummary.totalUncompressedBytes / (1024 * 1024)} MB",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         result.signerSha256?.let { Text("Signer SHA-256: $it", style = MaterialTheme.typography.bodySmall) }
                         if (result.permissions.isNotEmpty()) {
                             Text("Requested permissions", style = MaterialTheme.typography.titleSmall)
@@ -480,97 +487,3 @@ private fun AppResultCard(app: InstalledApp) {
     }
 }
 
-private data class ApkInspection(
-    val packageName: String,
-    val versionName: String,
-    val versionCode: Long,
-    val minSdk: Int,
-    val targetSdk: Int,
-    val permissions: List<String>,
-    val signerSha256: String?
-)
-
-private class ApkInspector(private val context: Context) {
-    companion object {
-        private const val MAX_APK_BYTES = 200L * 1024L * 1024L
-    }
-
-    fun inspect(uri: Uri): ApkInspection {
-        val tempApk = com.shieldguard.app.security.LocalDataManager.createInspectionTempFile(context.cacheDir)
-        var inspectionFailure: Throwable? = null
-        try {
-            var copied = 0L
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(tempApk).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        if (count.toLong() > MAX_APK_BYTES - copied) {
-                            throw IllegalArgumentException("APK exceeds the 200 MB inspection limit.")
-                        }
-                        copied += count
-                        output.write(buffer, 0, count)
-                    }
-                }
-            } ?: throw IllegalArgumentException("The selected document could not be opened.")
-
-            require(copied > 0L) { "The selected APK is empty." }
-            val info = readPackageInfo(tempApk.absolutePath)
-                ?: throw IllegalArgumentException("Android could not read this APK. It may be invalid or damaged.")
-            val appInfo = info.applicationInfo
-                ?: throw IllegalArgumentException("APK application metadata is missing.")
-            val permissions = info.requestedPermissions.orEmpty().distinct().sorted()
-            val signerBytes = if (Build.VERSION.SDK_INT >= 28) {
-                info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
-            } else {
-                @Suppress("DEPRECATION")
-                info.signatures?.firstOrNull()?.toByteArray()
-            }
-            @Suppress("DEPRECATION")
-            val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
-
-            return ApkInspection(
-                packageName = info.packageName,
-                versionName = info.versionName ?: "Unknown",
-                versionCode = versionCode,
-                minSdk = appInfo.minSdkVersion,
-                targetSdk = appInfo.targetSdkVersion,
-                permissions = permissions,
-                signerSha256 = signerBytes?.let { bytes ->
-                    MessageDigest.getInstance("SHA-256").digest(bytes)
-                        .joinToString("") { b -> "%02X".format(b) }
-                }
-            )
-        } catch (failure: Throwable) {
-            inspectionFailure = failure
-            throw failure
-        } finally {
-            try {
-                Files.deleteIfExists(tempApk.toPath())
-            } catch (cleanupFailure: Exception) {
-                val priorFailure = inspectionFailure
-                if (priorFailure != null) {
-                    priorFailure.addSuppressed(cleanupFailure)
-                } else {
-                    throw IOException("Unable to delete the temporary APK inspection file.", cleanupFailure)
-                }
-            }
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun readPackageInfo(path: String): PackageInfo? {
-        val flags = PackageManager.GET_PERMISSIONS or
-            if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
-            else PackageManager.GET_SIGNATURES
-        return if (Build.VERSION.SDK_INT >= 33) {
-            context.packageManager.getPackageArchiveInfo(
-                path,
-                PackageManager.PackageInfoFlags.of(flags.toLong())
-            )
-        } else {
-            context.packageManager.getPackageArchiveInfo(path, flags)
-        }
-    }
-}

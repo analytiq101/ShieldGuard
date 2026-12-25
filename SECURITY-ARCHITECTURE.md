@@ -79,3 +79,10 @@ A feature is not complete because code compiles. Each batch needs:
 - a human-readable record of what was tested and what remains unverified.
 
 **Current status:** Build #28 passed for the signed-feed implementation: 49 unit tests, all four APK variants, offline INTERNET-permission checks, and no VPN/Accessibility declarations. This grouped follow-up adds AppOps coverage for additional special-access categories and replaces the remaining KTX lint warning; validation is pending. The isolated APK parser and YARA-X are not implemented.
+
+
+## Implementation checkpoint — Batch B
+
+The bounded APK archive preflight is now implemented in `ApkArchiveParser`, `ApkArchiveAnalysisService` and `IsolatedApkArchiveInspector`. The service runs under an isolated UID with no declared permissions, accepts only a read-only file descriptor, enforces archive/entry/count/ratio/total-size/time limits, validates local and central directory consistency, verifies selected manifest/DEX/ELF entry CRCs and basic headers, and does not extract arbitrary files. The normal package metadata and signer fingerprint are read only after this preflight succeeds.
+
+Build #29 passed the previous signed-feed and AppOps batch (50 unit tests; all four APK variants; no lint warnings). Batch B validation is pending the next grouped CI run. YARA-X is the next planned batch; no malware-detection claim is made until its rules and test fixtures are implemented and validated.
