@@ -13,6 +13,7 @@ ShieldGuard is a free, privacy-first Android security toolkit with an offline-fi
 ## Privacy and build variants
 
 - No VPN, `VpnService`, Accessibility Service, ads, analytics, tracking, or user accounts.
+- Android cloud backup and device-transfer backup are disabled for ShieldGuard app data.
 - Offline scanning works without network access. The `offline` APK must not request `android.permission.INTERNET`.
 - The `hybrid` variant declares network permission for future user-opt-in signed threat-feed updates. The updater, production signing key, and feed service are **not yet implemented**; no network feed is currently downloaded.
 - Scan results and personal data are not uploaded.

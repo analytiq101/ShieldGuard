@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.content.Intent
 import android.provider.Settings
 import android.net.Uri
+import androidx.core.net.toUri
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -357,7 +358,7 @@ private fun AppResultCard(app: InstalledApp) {
             OutlinedButton(
                 onClick = {
                     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.parse("package:" + app.packageName)
+                        data = ("package:" + app.packageName).toUri()
                     }
                     try {
                         context.startActivity(intent)
