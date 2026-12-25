@@ -24,7 +24,7 @@ The shared verification core validates a bounded payload's SHA-256 digest and EC
 
 ## Build and tests
 
-GitHub Actions runs the offline analyzer unit tests, builds both `offlineDebug` and `hybridDebug`, and checks the merged offline APK manifest for absence of `android.permission.INTERNET`.
+GitHub Actions runs offline analyzer unit tests and release lint, builds offline and hybrid debug/release variants, and checks both offline APK manifests for absence of `android.permission.INTERNET`. Release APKs are minified and resource-shrunk but remain unsigned until a separate protected signing process is configured.
 
 ## Platform and distribution
 

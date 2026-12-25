@@ -135,10 +135,14 @@ object UrlRiskAnalyzer {
     private fun isIpAddress(host: String): Boolean {
         if (host.contains(':')) return true
         val parts = host.split('.')
-        if (parts.size != 4) return false
-        return parts.all { part ->
+        val dottedQuad = parts.size == 4 && parts.all { part ->
             part.isNotEmpty() && part.length <= 3 && part.all { it in '0'..'9' } &&
                 (part.toIntOrNull()?.let { it in 0..255 } == true)
+        }
+        if (dottedQuad) return true
+        // Browsers may accept legacy numeric IPv4 forms: integer, shortened, octal or hex.
+        return parts.size in 1..4 && parts.all { part ->
+            part.matches(Regex("(?i)(?:[0-9]+|0x[0-9a-f]+)"))
         }
     }
 

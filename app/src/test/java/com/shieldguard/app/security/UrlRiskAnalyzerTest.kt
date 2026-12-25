@@ -30,6 +30,15 @@ class UrlRiskAnalyzerTest {
         assertEquals(UrlRiskLevel.REVIEW, result.level)
     }
 
+    @Test fun legacyNumericIpRepresentationsRequireReview() {
+        val singleInteger = UrlRiskAnalyzer.analyze("https://2130706433/")
+        val shortened = UrlRiskAnalyzer.analyze("https://127.1/")
+        val hexadecimal = UrlRiskAnalyzer.analyze("https://0x7f000001/")
+        assertTrue(singleInteger.reasons.any { it.contains("IP address") })
+        assertTrue(shortened.reasons.any { it.contains("IP address") })
+        assertTrue(hexadecimal.reasons.any { it.contains("IP address") })
+    }
+
     @Test fun nonHttpSchemesAreRejected() {
         val result = UrlRiskAnalyzer.analyze("javascript:alert(1)")
         assertFalse(result.isValid)

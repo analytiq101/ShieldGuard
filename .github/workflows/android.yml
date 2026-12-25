@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build-test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -39,27 +39,40 @@ jobs:
         with:
           gradle-version: '9.8.1'
           cache-provider: basic
-      - name: Run unit tests and build both variants
-        run: gradle --no-daemon --warning-mode all testOfflineDebugUnitTest assembleOfflineDebug assembleHybridDebug --stacktrace
-      - name: Verify offline APK has no INTERNET permission
+      - name: Run tests, lint and all build variants
+        run: |
+          gradle --no-daemon --warning-mode all \
+            testOfflineDebugUnitTest \
+            lintOfflineRelease lintHybridRelease \
+            assembleOfflineDebug assembleHybridDebug \
+            assembleOfflineRelease assembleHybridRelease \
+            --stacktrace
+      - name: Verify offline APKs have no INTERNET permission
         shell: bash
         run: |
           set -euo pipefail
-          APK="app/build/outputs/apk/offline/debug/app-offline-debug.apk"
           AAPT="$ANDROID_HOME/build-tools/37.0.0/aapt"
-          test -f "$APK"
-          "$AAPT" dump permissions "$APK" | tee offline-permissions.txt
-          if grep -q 'android.permission.INTERNET' offline-permissions.txt; then
-            echo "ERROR: Offline APK unexpectedly requests INTERNET."
-            exit 1
-          fi
+          for APK in \
+            app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+            app/build/outputs/apk/offline/release/app-offline-release-unsigned.apk; do
+            test -f "$APK"
+            REPORT="offline-permissions-$(basename "$APK").txt"
+            "$AAPT" dump permissions "$APK" | tee "$REPORT"
+            if grep -q 'android.permission.INTERNET' "$REPORT"; then
+              echo "ERROR: Offline APK unexpectedly requests INTERNET: $APK"
+              exit 1
+            fi
+          done
       - name: Upload APKs and test reports
         uses: actions/upload-artifact@v6
         with:
-          name: ShieldGuard-0.1.0-debug-apks
+          name: ShieldGuard-0.1.0-debug-and-release-apks
           if-no-files-found: error
           path: |
             app/build/outputs/apk/offline/debug/*.apk
             app/build/outputs/apk/hybrid/debug/*.apk
+            app/build/outputs/apk/offline/release/*.apk
+            app/build/outputs/apk/hybrid/release/*.apk
             app/build/reports/tests/testOfflineDebugUnitTest/**
-            offline-permissions.txt
+            app/build/reports/lint-results-*.html
+            offline-permissions-*.txt
