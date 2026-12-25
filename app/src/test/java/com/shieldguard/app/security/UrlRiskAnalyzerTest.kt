@@ -52,6 +52,20 @@ class UrlRiskAnalyzerTest {
         assertFalse(UrlRiskAnalyzer.analyze("https://[fe80::1%25eth0]/").isValid)
     }
 
+    @Test fun exactDownloadedPhishingUrlIsHighRisk() {
+        val hash = ThreatFeedUrlHasher.sha256("https://example.com/login")!!
+        val result = UrlRiskAnalyzer.analyze("https://example.com/login", setOf(hash))
+        assertEquals(UrlRiskLevel.HIGH, result.level)
+        assertEquals(100, result.score)
+        assertTrue(result.reasons.any { it.contains("verified phishing entry") })
+    }
+
+    @Test fun unrelatedPathDoesNotMatchDownloadedPhishingUrl() {
+        val hash = ThreatFeedUrlHasher.sha256("https://example.com/login")!!
+        val result = UrlRiskAnalyzer.analyze("https://example.com/home", setOf(hash))
+        assertFalse(result.reasons.any { it.contains("verified phishing entry") })
+    }
+
     @Test fun nonHttpSchemesAreRejected() {
         val result = UrlRiskAnalyzer.analyze("javascript:alert(1)")
         assertFalse(result.isValid)

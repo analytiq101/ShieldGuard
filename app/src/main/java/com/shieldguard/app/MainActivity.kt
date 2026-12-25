@@ -29,6 +29,8 @@ import com.shieldguard.app.security.InstalledApp
 import com.shieldguard.app.security.InstalledAppScanner
 import com.shieldguard.app.security.RiskLevel
 import com.shieldguard.app.security.PermissionGrantClassifier
+import com.shieldguard.app.security.ThreatFeedRepository
+import com.shieldguard.app.security.ThreatFeedSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,6 +69,22 @@ private fun ShieldGuardHome() {
     var networkSnapshot by remember { mutableStateOf<com.shieldguard.app.security.NetworkSnapshot?>(null) }
     var networkChecked by remember { mutableStateOf(false) }
     var privacyStatus by remember { mutableStateOf<String?>(null) }
+    val threatFeedRepository = remember(context) { ThreatFeedRepository(context) }
+    var threatFeedEnabled by remember { mutableStateOf(threatFeedRepository.updatesEnabled()) }
+    var threatFeedSnapshot by remember { mutableStateOf<ThreatFeedSnapshot?>(null) }
+    var threatFeedLoaded by remember { mutableStateOf(false) }
+    var threatFeedUpdating by remember { mutableStateOf(false) }
+    var threatFeedStatus by remember { mutableStateOf("Loading the local threat database…") }
+
+    LaunchedEffect(threatFeedRepository) {
+        threatFeedSnapshot = withContext(Dispatchers.IO) { threatFeedRepository.currentFeed() }
+        threatFeedLoaded = true
+        threatFeedStatus = if (threatFeedSnapshot == null) {
+            "No signed phishing feed is stored on this device yet."
+        } else {
+            "Local signed feed loaded."
+        }
+    }
 
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -105,7 +123,7 @@ private fun ShieldGuardHome() {
                     Text("Installed-app security advisor", style = MaterialTheme.typography.titleLarge)
                     Text("Review requested permissions and signing-certificate fingerprints. Analysis stays on this device.")
                     Text(if (BuildConfig.HYBRID_UPDATES_AVAILABLE)
-                        "Hybrid build • scanning is offline; online updates are not yet implemented."
+                        "Hybrid build • URL checks are local; optional signed feed updates are off by default."
                     else "Offline build • no network permission.")
                     Button(
                         onClick = {
@@ -225,8 +243,8 @@ private fun ShieldGuardHome() {
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(
-                        onClick = { urlAssessment = com.shieldguard.app.security.UrlRiskAnalyzer.analyze(urlInput) },
-                        enabled = urlInput.isNotBlank(),
+                        onClick = { urlAssessment = com.shieldguard.app.security.UrlRiskAnalyzer.analyze(urlInput, threatFeedSnapshot?.urlHashes.orEmpty()) },
+                        enabled = urlInput.isNotBlank() && threatFeedLoaded,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Check URL on this device") }
                     urlAssessment?.let { result ->
@@ -252,6 +270,49 @@ private fun ShieldGuardHome() {
                         )
                     }
                 }
+            }
+        }
+        if (BuildConfig.HYBRID_UPDATES_AVAILABLE) {
+            item {
+                ThreatFeedCard(
+                    enabled = threatFeedEnabled,
+                    loaded = threatFeedLoaded,
+                    snapshot = threatFeedSnapshot,
+                    updating = threatFeedUpdating,
+                    status = threatFeedStatus,
+                    onEnabledChange = { enabled ->
+                        threatFeedRepository.setUpdatesEnabled(enabled)
+                        threatFeedEnabled = enabled
+                        threatFeedStatus = if (enabled) {
+                            "Updates enabled. No network request happens until you tap Check for updates."
+                        } else {
+                            "Updates disabled. Any previously downloaded feed remains available offline."
+                        }
+                    },
+                    onUpdate = {
+                        if (threatFeedEnabled && !threatFeedUpdating) {
+                            threatFeedUpdating = true
+                            threatFeedStatus = "Connecting to the signed feed endpoint…"
+                            scope.launch {
+                                try {
+                                    val result = withContext(Dispatchers.IO) { threatFeedRepository.update() }
+                                    threatFeedSnapshot = result.snapshot
+                                    urlAssessment = null
+                                    threatFeedStatus = if (result.changed) {
+                                        "Verified and stored feed version " + result.snapshot.version + "."
+                                    } else {
+                                        "Threat feed is already current (version " + result.snapshot.version + ")."
+                                    }
+                                } catch (e: Exception) {
+                                    threatFeedStatus = (e.message ?: "Threat-feed update failed.") +
+                                        " The previous verified feed, if any, was retained."
+                                } finally {
+                                    threatFeedUpdating = false
+                                }
+                            }
+                        }
+                    }
+                )
             }
         }
         item {
@@ -311,6 +372,48 @@ private fun ShieldGuardHome() {
             item {
                 Text("No installed-app scan has been run yet.")
             }
+        }
+    }
+}
+
+@Composable
+private fun ThreatFeedCard(
+    enabled: Boolean,
+    loaded: Boolean,
+    snapshot: ThreatFeedSnapshot?,
+    updating: Boolean,
+    status: String,
+    onEnabledChange: (Boolean) -> Unit,
+    onUpdate: () -> Unit
+) {
+    Card {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Optional phishing threat updates", style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked = enabled, onCheckedChange = onEnabledChange)
+                Text("Enable online updates (off by default)")
+            }
+            Text(
+                "Downloads signed hashes of verified, online phishing URLs over HTTPS. " +
+                    "Your checked URLs are never sent to PhishTank. Updates are manual; there is no background polling."
+            )
+            snapshot?.let {
+                Text("Local feed: version " + it.version + " • " + it.urlHashes.size + " URL hashes")
+                Text("Feed generated: " + it.generatedAt, style = MaterialTheme.typography.bodySmall)
+                if (it.urlHashes.isEmpty()) {
+                    Text(
+                        "The bootstrap feed is empty. Phishing matches will become available after the signed publisher's first successful run.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+            Text(status, style = MaterialTheme.typography.bodySmall)
+            Button(
+                onClick = onUpdate,
+                enabled = enabled && loaded && !updating,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (updating) "Updating…" else "Check for threat updates") }
         }
     }
 }

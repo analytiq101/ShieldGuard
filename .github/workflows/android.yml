@@ -3,8 +3,12 @@ name: ShieldGuard Android CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "threat-feed/**"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "threat-feed/**"
   workflow_dispatch:
 
 permissions:
@@ -39,6 +43,8 @@ jobs:
         with:
           gradle-version: '9.8.1'
           cache-provider: basic
+      - name: Test threat-feed publisher
+        run: python3 -m unittest scripts/test_publish_threat_feed.py
       - name: Run tests, lint and all build variants
         run: |
           gradle --no-daemon --warning-mode all \

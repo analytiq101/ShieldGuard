@@ -19,7 +19,7 @@ data class VerifiedThreatFeed(val version: Long, val payload: ByteArray)
 
 object SignedThreatFeedVerifier {
     const val SUPPORTED_SCHEMA_VERSION = 1
-    const val MAX_PAYLOAD_BYTES = 5 * 1024 * 1024
+    const val MAX_PAYLOAD_BYTES = 10 * 1024 * 1024
     private const val SIGNATURE_ALGORITHM = "SHA256withECDSA"
     private const val DOMAIN_SEPARATOR = "SHIELDGUARD-THREAT-FEED"
     private val p = BigInteger("FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF", 16)

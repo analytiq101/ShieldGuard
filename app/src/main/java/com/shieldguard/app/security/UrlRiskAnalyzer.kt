@@ -27,7 +27,7 @@ object UrlRiskAnalyzer {
         RegexOption.IGNORE_CASE
     )
 
-    fun analyze(input: String): UrlRiskAssessment {
+    fun analyze(input: String, knownPhishingUrlHashes: Set<String> = emptySet()): UrlRiskAssessment {
         val value = input.trim()
         if (value.isEmpty()) return invalid("Enter a URL to check.")
         if (value.length > MAX_URL_LENGTH) return invalid("URL is longer than the 2,048-character limit.")
@@ -115,6 +115,13 @@ object UrlRiskAnalyzer {
         }
         if (scheme == "http") {
             reasons += "This URL uses HTTP, so the connection is not protected by HTTPS."
+        }
+        if (knownPhishingUrlHashes.isNotEmpty()) {
+            val threatHash = ThreatFeedUrlHasher.sha256(value)
+            if (threatHash != null && threatHash in knownPhishingUrlHashes) {
+                score = 100
+                reasons += "This exact URL matches a verified phishing entry in the downloaded local threat feed."
+            }
         }
 
         val level = when {
