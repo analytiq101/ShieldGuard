@@ -52,18 +52,34 @@ class UrlRiskAnalyzerTest {
         assertFalse(UrlRiskAnalyzer.analyze("https://[fe80::1%25eth0]/").isValid)
     }
 
-    @Test fun exactDownloadedPhishingUrlIsHighRisk() {
-        val hash = ThreatFeedUrlHasher.sha256("https://example.com/login")!!
-        val result = UrlRiskAnalyzer.analyze("https://example.com/login", setOf(hash))
-        assertEquals(UrlRiskLevel.HIGH, result.level)
+    @Test fun feedMatchUsesPublisherCanonicalization() {
+        val canonicalHash = ThreatFeedUrlHasher.sha256("https://example.com/login")!!
+        val result = UrlRiskAnalyzer.analyze(
+            "HTTPS://Example.COM:443/login#campaign",
+            setOf(canonicalHash)
+        )
         assertEquals(100, result.score)
-        assertTrue(result.reasons.any { it.contains("verified phishing entry") })
+        assertEquals(UrlRiskLevel.HIGH, result.level)
+        assertTrue(result.reasons.any { it.contains("exact URL matches") })
     }
 
-    @Test fun unrelatedPathDoesNotMatchDownloadedPhishingUrl() {
-        val hash = ThreatFeedUrlHasher.sha256("https://example.com/login")!!
-        val result = UrlRiskAnalyzer.analyze("https://example.com/home", setOf(hash))
-        assertFalse(result.reasons.any { it.contains("verified phishing entry") })
+    @Test fun feedMatchRetainsNonDefaultPortAndQuery() {
+        val canonicalHash = ThreatFeedUrlHasher.sha256("https://example.com:8443/login?next=bank")!!
+        val result = UrlRiskAnalyzer.analyze(
+            "https://EXAMPLE.com:8443/login?next=bank#tracking",
+            setOf(canonicalHash)
+        )
+        assertEquals(100, result.score)
+    }
+
+    @Test fun userInfoUrlDoesNotMatchExactUrlFeedHash() {
+        val canonicalHash = ThreatFeedUrlHasher.sha256("https://attacker.example/login")!!
+        val result = UrlRiskAnalyzer.analyze(
+            "https://trusted.example@attacker.example/login",
+            setOf(canonicalHash)
+        )
+        assertFalse(result.reasons.any { it.contains("exact URL matches") })
+        assertTrue(result.reasons.any { it.contains("user information") })
     }
 
     @Test fun nonHttpSchemesAreRejected() {
