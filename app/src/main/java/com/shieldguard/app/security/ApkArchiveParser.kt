@@ -78,14 +78,14 @@ internal object ApkArchiveParser {
         dexEntries.forEach { entry ->
             val bytes = readEntry(reader, entry, MAX_ENTRY_UNCOMPRESSED_BYTES, deadline)
             validateDex(bytes)
-            totalDexBytes += bytes.size
+            totalDexBytes += bytes.size.toLong()
         }
 
         var totalNativeBytes = 0L
         nativeEntries.forEach { entry ->
             val bytes = readEntry(reader, entry, MAX_ENTRY_UNCOMPRESSED_BYTES, deadline)
             validateElf(bytes)
-            totalNativeBytes += bytes.size
+            totalNativeBytes += bytes.size.toLong()
         }
 
         val totalUncompressed = entries.fold(0L) { total, entry ->
