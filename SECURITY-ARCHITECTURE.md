@@ -78,4 +78,4 @@ A feature is not complete because code compiles. Each batch needs:
 - resource and performance measurements for parsers and native engines;
 - a human-readable record of what was tested and what remains unverified.
 
-**Current status:** Batch A hardening changes are committed to `fix/android-ci-toolchain`. CI verification for the new commits is pending; do not treat them as passed until the workflow reports success. YARA-X and the isolated parser are not yet implemented.
+**Current status:** Build #28 passed for the signed-feed implementation: 49 unit tests, all four APK variants, offline INTERNET-permission checks, and no VPN/Accessibility declarations. This grouped follow-up adds AppOps coverage for additional special-access categories and replaces the remaining KTX lint warning; validation is pending. The isolated APK parser and YARA-X are not implemented.

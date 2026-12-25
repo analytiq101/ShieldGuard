@@ -2,6 +2,7 @@ package com.shieldguard.app.security
 
 import android.content.Context
 import android.util.AtomicFile
+import androidx.core.content.edit
 import com.shieldguard.app.BuildConfig
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -20,7 +21,7 @@ class ThreatFeedRepository(context: Context) {
 
     fun updatesEnabled(): Boolean = preferences.getBoolean(PREFERENCE_UPDATES_ENABLED, false)
     fun setUpdatesEnabled(enabled: Boolean) {
-        preferences.edit().putBoolean(PREFERENCE_UPDATES_ENABLED, enabled).apply()
+        preferences.edit { putBoolean(PREFERENCE_UPDATES_ENABLED, enabled) }
     }
 
     fun currentFeed(): ThreatFeedSnapshot? = try {

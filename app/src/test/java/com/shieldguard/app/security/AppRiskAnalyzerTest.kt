@@ -81,9 +81,17 @@ class AppRiskAnalyzerTest {
         val requested = listOf(
             "android.permission.CAMERA",
             PermissionGrantClassifier.SYSTEM_ALERT_WINDOW,
+            PermissionGrantClassifier.REQUEST_INSTALL_PACKAGES,
+            "android.permission.WRITE_SETTINGS",
+            "android.permission.PACKAGE_USAGE_STATS",
+            "android.permission.MANAGE_EXTERNAL_STORAGE",
             "android.permission.READ_CONTACTS"
         )
         val flags = intArrayOf(
+            android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED,
+            android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED,
+            android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED,
+            android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED,
             android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED,
             android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED,
             0
@@ -93,9 +101,28 @@ class AppRiskAnalyzerTest {
             PermissionGrantClassifier.runtimeGranted(requested, flags)
         )
         assertEquals(
-            listOf(PermissionGrantClassifier.SYSTEM_ALERT_WINDOW),
+            listOf(
+                PermissionGrantClassifier.SYSTEM_ALERT_WINDOW,
+                PermissionGrantClassifier.REQUEST_INSTALL_PACKAGES,
+                "android.permission.WRITE_SETTINGS",
+                "android.permission.PACKAGE_USAGE_STATS",
+                "android.permission.MANAGE_EXTERNAL_STORAGE"
+            ),
             PermissionGrantClassifier.declaredSpecialAccess(requested)
         )
+    }
+
+    @Test fun activeAdditionalSpecialAccessPermissionsContributeToRisk() {
+        val result = AppRiskAnalyzer.analyze(
+            grantedRuntimePermissions = emptyList(),
+            activeSpecialAccessPermissions = listOf(
+                "android.permission.WRITE_SETTINGS",
+                "android.permission.PACKAGE_USAGE_STATS",
+                "android.permission.MANAGE_EXTERNAL_STORAGE"
+            )
+        )
+        assertEquals(24, result.score)
+        assertEquals(3, result.indicators.size)
     }
 
     @Test fun missingPermissionFlagsFailClosed() {

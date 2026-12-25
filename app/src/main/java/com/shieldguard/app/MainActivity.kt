@@ -442,6 +442,9 @@ private fun AppResultCard(app: InstalledApp) {
                 val label = when (permission) {
                     PermissionGrantClassifier.SYSTEM_ALERT_WINDOW -> "Overlay access is active"
                     PermissionGrantClassifier.REQUEST_INSTALL_PACKAGES -> "Install-unknown-apps access is active"
+                    "android.permission.WRITE_SETTINGS" -> "Modify-system-settings access is active"
+                    "android.permission.PACKAGE_USAGE_STATS" -> "App-usage history access is active"
+                    "android.permission.MANAGE_EXTERNAL_STORAGE" -> "All-files access is active"
                     else -> permission
                 }
                 Text("• " + label, style = MaterialTheme.typography.bodySmall)

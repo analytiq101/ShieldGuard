@@ -84,6 +84,12 @@ class InstalledAppScanner(private val context: Context) {
             PermissionGrantClassifier.REQUEST_INSTALL_PACKAGES ->
                 // Android keeps this operation string hidden from the public SDK surface.
                 "android:request_install_packages"
+            "android.permission.WRITE_SETTINGS" -> AppOpsManager.OPSTR_WRITE_SETTINGS
+            "android.permission.PACKAGE_USAGE_STATS" -> AppOpsManager.OPSTR_GET_USAGE_STATS
+            "android.permission.MANAGE_EXTERNAL_STORAGE" -> {
+                if (Build.VERSION.SDK_INT < 30) return false
+                "android:manage_external_storage"
+            }
             else -> return false
         }
         return try {

@@ -9,7 +9,10 @@ object PermissionGrantClassifier {
 
     private val specialAccessPermissions = setOf(
         SYSTEM_ALERT_WINDOW,
-        REQUEST_INSTALL_PACKAGES
+        REQUEST_INSTALL_PACKAGES,
+        "android.permission.WRITE_SETTINGS",
+        "android.permission.PACKAGE_USAGE_STATS",
+        "android.permission.MANAGE_EXTERNAL_STORAGE"
     )
 
     /** Runtime grants come from PackageInfo flags; special access is checked through AppOps. */
@@ -38,7 +41,10 @@ object AppRiskAnalyzer {
         "android.permission.ACCESS_FINE_LOCATION" to "Can access precise location",
         "android.permission.ACCESS_BACKGROUND_LOCATION" to "Can access location in background",
         PermissionGrantClassifier.REQUEST_INSTALL_PACKAGES to "Can request installation of other apps",
-        PermissionGrantClassifier.SYSTEM_ALERT_WINDOW to "Can draw over other apps"
+        PermissionGrantClassifier.SYSTEM_ALERT_WINDOW to "Can draw over other apps",
+        "android.permission.WRITE_SETTINGS" to "Can modify protected system settings",
+        "android.permission.PACKAGE_USAGE_STATS" to "Can view app-usage history",
+        "android.permission.MANAGE_EXTERNAL_STORAGE" to "Can access shared storage broadly"
     )
 
     /** Only pass runtime grants and special access confirmed active by AppOps. */
