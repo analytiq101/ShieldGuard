@@ -58,7 +58,6 @@ private fun ShieldGuardHome() {
     // Activity context remains local to immediate UI interactions below.
     val appContext = context.applicationContext
     val vm: ShieldGuardViewModel = viewModel()
-    vm.initialize(appContext)
 
     // These delegates point to ViewModel-owned state. They survive Activity
     // recreation, while long-running work is owned by viewModelScope.

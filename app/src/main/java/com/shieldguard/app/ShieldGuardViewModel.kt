@@ -1,9 +1,9 @@
 package com.shieldguard.app
 
-import android.content.Context
+import android.app.Application
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.shieldguard.app.security.*
 import kotlinx.coroutines.Dispatchers
@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
  * Owns screen state and security operations across Activity configuration changes.
  * No Activity, View, or lifecycle-bound Context is retained by this class.
  */
-class ShieldGuardViewModel : ViewModel() {
+class ShieldGuardViewModel(application: Application) : AndroidViewModel(application) {
     val apps: MutableState<List<InstalledApp>> = mutableStateOf<List<InstalledApp>>(emptyList())
     val scanning: MutableState<Boolean> = mutableStateOf(false)
     val scanned: MutableState<Boolean> = mutableStateOf(false)
@@ -37,7 +37,7 @@ class ShieldGuardViewModel : ViewModel() {
 
     val scope get() = viewModelScope
 
-    private lateinit var appContext: Context
+    private val appContext: Application = application
     private lateinit var appSnapshotMonitorInstance: AppSnapshotMonitor
     private lateinit var threatFeedRepositoryInstance: ThreatFeedRepository
     private lateinit var securityEventLogInstance: SecurityEventLog
@@ -45,15 +45,10 @@ class ShieldGuardViewModel : ViewModel() {
     val appSnapshotMonitor: AppSnapshotMonitor get() = appSnapshotMonitorInstance
     val threatFeedRepository: ThreatFeedRepository get() = threatFeedRepositoryInstance
 
-    private var initialized = false
-
-    fun initialize(context: Context) {
-        if (initialized) return
-        appContext = context.applicationContext
+    init {
         appSnapshotMonitorInstance = AppSnapshotMonitor(appContext)
         threatFeedRepositoryInstance = ThreatFeedRepository(appContext)
         securityEventLogInstance = SecurityEventLog(appContext.filesDir)
-        initialized = true
         threatFeedEnabled.value = threatFeedRepository.updatesEnabled()
 
         viewModelScope.launch {
@@ -77,7 +72,6 @@ class ShieldGuardViewModel : ViewModel() {
     }
 
     fun recordSecurityEvent(type: SecurityEventType) {
-        if (!initialized) return
         viewModelScope.launch {
             eventLogStatus.value = withContext(Dispatchers.IO) {
                 runCatching { securityEventLogInstance.append(type) }.fold(
