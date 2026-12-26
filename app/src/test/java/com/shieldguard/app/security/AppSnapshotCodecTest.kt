@@ -46,8 +46,20 @@ class AppSnapshotCodecTest {
     }
 
     @Test fun rejectsNonStringPermissionEntries() {
-        assertThrows(Exception::class.java) {
+        assertThrows(IllegalArgumentException::class.java) {
             AppSnapshotCodec.decode("""[{"package":"com.example.app","version":"1","signer":"","requested":[42],"granted":[],"special":[]}]""")
+        }
+    }
+
+    @Test fun rejectsDuplicatePermissionEntries() {
+        assertThrows(IllegalArgumentException::class.java) {
+            AppSnapshotCodec.decode("""[{"package":"com.example.app","version":"1","signer":"","requested":["android.permission.INTERNET","android.permission.INTERNET"],"granted":[],"special":[]}]""")
+        }
+    }
+
+    @Test fun rejectsNonStringPackageNames() {
+        assertThrows(IllegalArgumentException::class.java) {
+            AppSnapshotCodec.decode("""[{"package":42,"version":"1","signer":"","requested":[],"granted":[],"special":[]}]""")
         }
     }
 }
