@@ -17,7 +17,7 @@ data class VerifiedThreatFeed(
     val payloadSha256: String
 ) {
     fun matchesHost(host: String): Boolean {
-        val normalized = normalizeDomain(host) ?: return false
+        val normalized = ThreatFeedVerifier.normalizeDomain(host) ?: return false
         return blockedDomains.any { normalized == it || normalized.endsWith(".$it") }
     }
 }
