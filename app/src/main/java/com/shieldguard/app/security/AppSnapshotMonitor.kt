@@ -32,6 +32,29 @@ internal object AppSnapshotCodec {
     const val MAX_FIELD_LENGTH = 255
     const val MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024
 
+    fun validateRecord(record: AppSnapshotRecord) {
+        require(record.packageName.isNotBlank() && record.packageName.length <= MAX_FIELD_LENGTH) {
+            "App security snapshot contains an invalid package name."
+        }
+        require(record.versionName.length <= MAX_FIELD_LENGTH) {
+            "App security snapshot contains an oversized version name."
+        }
+        require(record.signerSha256 == null || record.signerSha256.matches(Regex("[0-9A-Fa-f]{64}"))) {
+            "App security snapshot contains an invalid signer fingerprint."
+        }
+        require(record.versionCode == null || record.versionCode >= 0L) {
+            "App security snapshot contains an invalid version code."
+        }
+        listOf(record.requestedPermissions, record.grantedPermissions, record.activeSpecialAccess).forEach { permissions ->
+            require(permissions.size <= MAX_PERMISSIONS_PER_APP) {
+                "App security snapshot contains too many permission entries."
+            }
+            require(permissions.all { it.isNotBlank() && it.length <= MAX_FIELD_LENGTH }) {
+                "App security snapshot contains an invalid or oversized permission entry."
+            }
+        }
+    }
+
     fun decode(raw: String): Map<String, AppSnapshotRecord> {
         require(raw.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES) {
             "Stored app security snapshot exceeds the supported size limit."
@@ -72,6 +95,7 @@ internal object AppSnapshotCodec {
                 item.stringSet("special"),
                 versionCode
             )
+            validateRecord(snapshot)
             require(result.put(packageName, snapshot) == null) {
                 "Stored app security snapshot contains duplicate package records."
             }
@@ -167,14 +191,7 @@ class AppSnapshotMonitor(context: Context) {
             "Installed-app snapshot exceeds the supported app count."
         }
         val current = apps.associate { app ->
-            require(app.packageName.isNotBlank() &&
-                app.packageName.length <= AppSnapshotCodec.MAX_FIELD_LENGTH)
-            require(app.versionName.length <= AppSnapshotCodec.MAX_FIELD_LENGTH)
-            require(app.signerSha256 == null || app.signerSha256.matches(Regex("[0-9A-Fa-f]{64}")))
-            require(app.requestedPermissions.size <= AppSnapshotCodec.MAX_PERMISSIONS_PER_APP &&
-                app.grantedPermissions.size <= AppSnapshotCodec.MAX_PERMISSIONS_PER_APP &&
-                app.activeSpecialAccessPermissions.size <= AppSnapshotCodec.MAX_PERMISSIONS_PER_APP)
-            app.packageName to AppSnapshotRecord(
+            val record = AppSnapshotRecord(
                 app.packageName,
                 app.versionName,
                 app.signerSha256,
@@ -183,6 +200,8 @@ class AppSnapshotMonitor(context: Context) {
                 app.activeSpecialAccessPermissions.toSet(),
                 app.versionCode
             )
+            AppSnapshotCodec.validateRecord(record)
+            app.packageName to record
         }
         val diff = AppSnapshotChangeDetector.compare(readPrevious(), current)
         val saved = writeCurrent(current)

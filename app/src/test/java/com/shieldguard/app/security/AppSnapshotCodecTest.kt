@@ -75,6 +75,36 @@ class AppSnapshotCodecTest {
         }
     }
 
+    @Test fun rejectsOversizedPermissionValuesBeforeTheyCanBecomeAPersistedBaseline() {
+        val record = AppSnapshotRecord(
+            packageName = "com.example.app",
+            versionName = "1",
+            signerSha256 = signer,
+            requestedPermissions = setOf("x".repeat(AppSnapshotCodec.MAX_FIELD_LENGTH + 1)),
+            grantedPermissions = emptySet(),
+            activeSpecialAccess = emptySet(),
+            versionCode = 1L
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            AppSnapshotCodec.validateRecord(record)
+        }
+    }
+
+    @Test fun rejectsNegativeVersionCodeBeforePersistence() {
+        val record = AppSnapshotRecord(
+            packageName = "com.example.app",
+            versionName = "1",
+            signerSha256 = signer,
+            requestedPermissions = emptySet(),
+            grantedPermissions = emptySet(),
+            activeSpecialAccess = emptySet(),
+            versionCode = -1L
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            AppSnapshotCodec.validateRecord(record)
+        }
+    }
+
     @Test fun rejectsNonStringPackageNames() {
         assertThrows(IllegalArgumentException::class.java) {
             AppSnapshotCodec.decode("""[{"package":42,"version":"1","signer":"","requested":[],"granted":[],"special":[]}]""")
