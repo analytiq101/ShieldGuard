@@ -1,10 +1,7 @@
 package com.shieldguard.app.security
 
 import android.content.Context
-import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -47,31 +44,18 @@ class ApkInspector(private val context: Context) {
             } ?: throw IllegalArgumentException("The selected document could not be opened.")
             require(copied > 0L) { "The selected APK is empty." }
 
-            // Hostile ZIP parsing is performed in a separate isolated UID with a read-only FD.
-            val archiveSummary = IsolatedApkArchiveInspector.inspect(context, tempApk)
-            val info = readPackageInfo(tempApk.absolutePath)
-                ?: throw IllegalArgumentException("Android could not read this APK. It may be invalid or damaged.")
-            val appInfo = info.applicationInfo
-                ?: throw IllegalArgumentException("APK application metadata is missing.")
-            val permissions = info.requestedPermissions.orEmpty().distinct().sorted()
-            val signerCertificates = if (Build.VERSION.SDK_INT >= 28) {
-                info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }
-            } else {
-                @Suppress("DEPRECATION")
-                info.signatures?.map { it.toByteArray() }
-            }.orEmpty()
-            @Suppress("DEPRECATION")
-            val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
-
+            // ZIP and Android package metadata parsers both run in the isolated UID.
+            // There is deliberately no main-process PackageManager parsing fallback.
+            val isolated = IsolatedApkArchiveInspector.inspect(context, tempApk)
             return ApkInspection(
-                packageName = info.packageName,
-                versionName = info.versionName ?: "Unknown",
-                versionCode = versionCode,
-                minSdk = appInfo.minSdkVersion,
-                targetSdk = appInfo.targetSdkVersion,
-                permissions = permissions,
-                signerSha256 = SignerFingerprint.fromCertificates(signerCertificates),
-                archiveSummary = archiveSummary
+                packageName = isolated.packageName,
+                versionName = isolated.versionName,
+                versionCode = isolated.versionCode,
+                minSdk = isolated.minSdk,
+                targetSdk = isolated.targetSdk,
+                permissions = isolated.permissions,
+                signerSha256 = isolated.signerSha256,
+                archiveSummary = isolated.archiveSummary
             )
         } catch (failure: Throwable) {
             inspectionFailure = failure
@@ -90,18 +74,4 @@ class ApkInspector(private val context: Context) {
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun readPackageInfo(path: String): PackageInfo? {
-        val flags = PackageManager.GET_PERMISSIONS or
-            if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
-            else PackageManager.GET_SIGNATURES
-        return if (Build.VERSION.SDK_INT >= 33) {
-            context.packageManager.getPackageArchiveInfo(
-                path,
-                PackageManager.PackageInfoFlags.of(flags.toLong())
-            )
-        } else {
-            context.packageManager.getPackageArchiveInfo(path, flags)
-        }
-    }
 }
