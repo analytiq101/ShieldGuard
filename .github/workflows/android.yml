@@ -81,12 +81,12 @@ jobs:
             assembleOfflineDebug assembleHybridDebug \
             assembleOfflineRelease assembleHybridRelease \
             --stacktrace
-      - name: Generate resolved Gradle dependency SBOM
+      - name: Generate resolved Android runtime dependency SBOM
         run: |
           set -euo pipefail
           gradle --no-daemon cyclonedxBom --stacktrace
           cp build/reports/cyclonedx/bom.json shieldguard-sbom.cdx.json
-      - name: Validate resolved CycloneDX dependency document
+      - name: Validate resolved CycloneDX runtime dependency document
         run: |
           python3 - <<'PY'
           import json
@@ -102,7 +102,7 @@ jobs:
           dependencies = document.get("dependencies")
           if not isinstance(components, list) or len(components) < 10:
               raise SystemExit(
-                  f"Resolved Gradle SBOM is unexpectedly incomplete: {len(components or [])} components"
+                  f"Android runtime SBOM is unexpectedly incomplete: {len(components or [])} components"
               )
           if not isinstance(dependencies, list) or not dependencies:
               raise SystemExit("CycloneDX dependency relationship graph is missing")
@@ -114,11 +114,11 @@ jobs:
           if missing_purls:
               raise SystemExit("SBOM libraries missing package URLs: " + ", ".join(missing_purls[:10]))
           print(
-              f"Validated CycloneDX SBOM: {len(components)} resolved components, "
+              f"Validated Android runtime CycloneDX SBOM: {len(components)} components, "
               f"{len(dependencies)} dependency relationship nodes."
           )
           PY
-      - name: Upload resolved Gradle dependency SBOM
+      - name: Upload resolved Android runtime dependency SBOM
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: shieldguard-sbom.cdx.json
@@ -181,7 +181,7 @@ jobs:
             offline-permissions-*.txt
             hybrid-permissions-*.txt
   osv-scan:
-    name: OSV dependency vulnerability scan
+    name: OSV Android runtime dependency vulnerability scan
     needs: build-test
     permissions:
       actions: read
@@ -194,4 +194,4 @@ jobs:
       scan-args: |-
         -L ./shieldguard-sbom.cdx.json
       upload-sarif: false
-      fail-on-vuln: false
+      fail-on-vuln: true

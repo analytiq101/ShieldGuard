@@ -6,11 +6,14 @@ plugins {
     id("org.cyclonedx.bom") version "3.6.1"
 }
 
-// Inventory actual Gradle-resolved dependencies, including transitive app/test modules
-// and build plugin classpaths. Do not publish a partial SBOM if any dependency is unresolved.
+// The release SBOM must describe dependencies that can ship in the APK, not
+// Android Gradle Plugin, lint, test, or other build-host tooling dependencies.
+// Runtime classpaths include both direct and transitive libraries for every
+// offline/hybrid debug/release variant. Fail closed on unresolved artifacts.
 allprojects {
     tasks.named<CyclonedxDirectTask>("cyclonedxDirectBom") {
-        includeBuildEnvironment = true
+        includeConfigs = listOf("(offline|hybrid)(Debug|Release)RuntimeClasspath")
+        includeBuildEnvironment = false
         failOnUnresolvedDependencies = true
     }
 }
