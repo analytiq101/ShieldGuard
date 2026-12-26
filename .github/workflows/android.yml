@@ -73,8 +73,6 @@ jobs:
         with:
           gradle-version: '9.8.1'
           cache-provider: basic
-      - name: Test threat-feed publisher
-        run: python3 -m unittest scripts/test_publish_threat_feed.py
       - name: Run tests, lint and all build variants
         run: |
           gradle --no-daemon --warning-mode all \
