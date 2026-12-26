@@ -87,6 +87,17 @@ class AppSnapshotChangeDetectorTest {
         assertTrue(changes.single().contains("Newly active special access"))
     }
 
+    @Test fun migratesLegacyBaselineWithoutTreatingNewVersionCodeAsAnUpdate() {
+        val previous = mapOf(
+            "com.example.app" to record(version = "1.0", versionCode = null)
+        )
+        val current = mapOf(
+            "com.example.app" to record(version = "1.0", versionCode = 99L)
+        )
+        val result = AppSnapshotChangeDetector.compare(previous, current)
+        assertTrue(result.changedApps.isEmpty())
+    }
+
     @Test fun detectsVersionChangesWithoutCallingThemMalware() {
         val previous = mapOf("com.example.app" to record(version = "1"))
         val current = mapOf("com.example.app" to record(version = "2"))

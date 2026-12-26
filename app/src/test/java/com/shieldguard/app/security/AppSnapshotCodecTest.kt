@@ -9,10 +9,28 @@ class AppSnapshotCodecTest {
 
     @Test fun decodesAValidBaseline() {
         val decoded = AppSnapshotCodec.decode(
-            """[{"package":"com.example.app","version":"1","signer":"$signer","requested":["android.permission.INTERNET"],"granted":[],"special":[]}]"""
+            """[{"package":"com.example.app","version":"1","versionCode":123,"signer":"$signer","requested":["android.permission.INTERNET"],"granted":[],"special":[]}]"""
         )
         assertEquals(setOf("com.example.app"), decoded.keys)
         assertEquals(setOf("android.permission.INTERNET"), decoded.getValue("com.example.app").requestedPermissions)
+        assertEquals(123L, decoded.getValue("com.example.app").versionCode)
+    }
+
+    @Test fun acceptsLegacyBaselineWithoutVersionCodeForSafeMigration() {
+        val decoded = AppSnapshotCodec.decode(
+            """[{"package":"com.example.app","version":"1","signer":"","requested":[],"granted":[],"special":[]}]"""
+        )
+        assertEquals(null, decoded.getValue("com.example.app").versionCode)
+    }
+
+    @Test fun rejectsNonIntegerVersionCode() {
+        for (value in listOf("1.5", "\"bad\"")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                AppSnapshotCodec.decode(
+                    """[{"package":"com.example.app","version":"1","versionCode":$value,"signer":"","requested":[],"granted":[],"special":[]}]"""
+                )
+            }
+        }
     }
 
     @Test fun rejectsMalformedJson() {

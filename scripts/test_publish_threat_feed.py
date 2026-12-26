@@ -74,6 +74,25 @@ class PublishThreatFeedTests(unittest.TestCase):
                 atomic_write_feed(output, b"overwrite")
             self.assertEqual(b"keep", target.read_bytes())
 
+
+    def test_feed_read_and_write_refuse_symlinked_parent_directories(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            real_directory = root / "real"
+            real_directory.mkdir()
+            linked_directory = root / "linked"
+            try:
+                linked_directory.symlink_to(real_directory, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are unavailable on this test platform.")
+
+            output = linked_directory / "latest.json"
+            with self.assertRaises(ValueError):
+                current_feed_state(output, root / "unused-key.pem")
+            with self.assertRaises(ValueError):
+                atomic_write_feed(output, b"must-not-write")
+            self.assertFalse((real_directory / "latest.json").exists())
+
     def test_rejects_userinfo_non_web_and_ipv6(self):
         self.assertIsNone(canonicalize_url("https://user@example.com/login"))
         self.assertIsNone(canonicalize_url("file:///etc/passwd"))

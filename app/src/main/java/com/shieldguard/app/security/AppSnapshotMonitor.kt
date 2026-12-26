@@ -188,6 +188,7 @@ class AppSnapshotMonitor(context: Context) {
                 JSONObject()
                     .put("package", snapshot.packageName)
                     .put("version", snapshot.versionName)
+                    .put("versionCode", snapshot.versionCode)
                     .put("signer", snapshot.signerSha256 ?: "")
                     .put("requested", snapshot.requestedPermissions.sorted().toJsonArray())
                     .put("granted", snapshot.grantedPermissions.sorted().toJsonArray())

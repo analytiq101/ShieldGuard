@@ -141,10 +141,16 @@ def _verify_signature(payload: bytes, digest: str, version: int, signature: byte
     )
 
 
+def reject_symlinked_path_components(path: Path) -> None:
+    """Reject symlinks in the target path or any parent before reading or writing."""
+    for component in (path, *path.parents):
+        if component.is_symlink():
+            raise ValueError(f"Refusing to follow a symlink in the threat-feed path: {component}")
+
+
 def current_feed_state(path: Path, private_key: Path) -> tuple[int, set[str]]:
     """Trust existing feed state only after digest, signature and payload validation."""
-    if path.is_symlink():
-        raise ValueError("Existing threat-feed path is a symlink; refusing to follow it.")
+    reject_symlinked_path_components(path)
     if not path.exists():
         return 0, set()
     if not path.is_file():
@@ -277,9 +283,9 @@ def atomic_write_feed(output: Path, content: bytes) -> None:
     """Replace the feed atomically without following a pre-existing output symlink."""
     import os
 
+    reject_symlinked_path_components(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    if output.is_symlink():
-        raise ValueError("Refusing to replace a symlink at the threat-feed output path.")
+    reject_symlinked_path_components(output)
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{output.name}.", suffix=".tmp", dir=output.parent
     )
@@ -289,8 +295,7 @@ def atomic_write_feed(output: Path, content: bytes) -> None:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        if output.is_symlink():
-            raise ValueError("Threat-feed output became a symlink before replacement.")
+        reject_symlinked_path_components(output)
         os.replace(temporary, output)
     finally:
         try:

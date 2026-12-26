@@ -10,6 +10,7 @@ data class InstalledApp(
     val label: String,
     val packageName: String,
     val versionName: String,
+    val versionCode: Long,
     val isSystemApp: Boolean,
     val signerSha256: String?,
     val requestedPermissions: List<String>,
@@ -55,11 +56,13 @@ class InstalledAppScanner(private val context: Context) {
                 info.signatures?.map { it.toByteArray() }
             }.orEmpty()
             val signer = SignerFingerprint.fromCertificates(certificates)
+            val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
             InstalledApp(
                 label = runCatching { pm.getApplicationLabel(appInfo).toString() }
                     .getOrDefault(info.packageName),
                 packageName = info.packageName,
                 versionName = info.versionName ?: "Unknown",
+                versionCode = versionCode,
                 isSystemApp = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0,
                 signerSha256 = signer,
                 requestedPermissions = permissions,

@@ -533,7 +533,7 @@ private fun AppResultCard(app: InstalledApp) {
                 Text(riskLabel + " • " + app.risk.score + "/100")
             }
             Text(app.packageName, style = MaterialTheme.typography.bodySmall)
-            Text("Version: " + app.versionName + " • " +
+            Text("Version: " + app.versionName + " (" + app.versionCode + ") • " +
                 (if (app.isSystemApp) "System app" else "User app"))
             Text("Declared permission requests: " + app.requestedPermissions.size)
             Text("Granted runtime permissions: " + app.grantedPermissions.size)
