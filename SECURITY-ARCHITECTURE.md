@@ -87,7 +87,7 @@ A feature is not complete because code compiles. Each batch needs:
 - resource and performance measurements for parsers and native engines;
 - a human-readable record of what was tested and what remains unverified.
 
-**Current status (2026-12-26):** CI #40 passed parser type correction, #41 passed strict ZIP general-purpose flag validation, #42 passed complete signer-set fingerprinting plus detection of a previously known signer becoming unavailable, #44 passed the security event-log batch, and #45 passed immutable action pins, Dependabot configuration, SPDX SBOM generation/validation, Android tests, lint, all build variants, offline INTERNET-permission checks, and artifact uploads. YARA-X is not implemented.
+**Current status (2026-12-26):** CI #47 passed the Syft v1.58.0 SBOM generation and full Android workflow after correcting the release tag. CI #40 passed parser type correction, #41 passed strict ZIP general-purpose flag validation, #42 passed complete signer-set fingerprinting plus detection of a previously known signer becoming unavailable, #44 passed the security event-log batch, and #45 passed immutable action pins, Dependabot configuration, SPDX SBOM generation/validation, Android tests, lint, all build variants, offline INTERNET-permission checks, and artifact uploads. YARA-X is not implemented.
 
 ## Implementation checkpoint — Batch B
 
@@ -105,7 +105,7 @@ Pure unit tests cover first baseline, unchanged inventory, app install/removal, 
 
 The app records only fixed event categories and timestamps for successful app scans, APK inspections, local URL checks, successful signed-feed updates, and inspection-cache cleanup. Records are serialized with a version, monotonic sequence, timestamp, event enum, previous-record HMAC, and current HMAC. The HMAC-SHA256 key is non-exportable in Android Keystore. Reads and appends verify the existing chain first; symlinked/non-regular files, malformed records, key loss, and integrity failures are rejected. Limits are 512 events and 256 KiB, with no automatic rotation. The UI exposes verification status and states the tail-truncation limitation. This is local tamper evidence, not remote logging or a forensic guarantee.
 
-## Quarantine boundary review
+## Implementation checkpoint — CI #47 supply-chain verification\n\nCI #47 passed after changing the Syft release reference to its actual `v1.58.0` tag. Both the SPDX SBOM and debug/release APK artifact bundles were uploaded. A source audit then found the scheduled publisher workflow still used a mutable checkout tag; the next grouped batch pins that action and adds a cross-workflow immutable-SHA enforcement step.\n\n## Quarantine boundary review
 
 Quarantine is not implemented. APK inspection cache files are temporary parser inputs, not quarantined threats. No current code moves, disables, or deletes selected APKs or installed apps as a remediation action. Any future quarantine must be user-selected, app-private, hash-verified, reversible, and confirmation-gated as specified in Batch F.
 

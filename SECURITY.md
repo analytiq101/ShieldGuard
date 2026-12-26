@@ -14,7 +14,7 @@ Do not publish exploitable vulnerabilities or private data in public issues. Use
 - Hybrid networking is limited to manual, explicit opt-in downloads of a signed PhishTank phishing-URL hash feed. Checked URLs are never uploaded. Downloaded data is authenticated, size-limited, versioned, and atomically installed.
 - Findings distinguish requested permissions from runtime grants and confirmed AppOps special access; they never label an app malware based only on permissions.
 - APK archive preflight runs in a permissionless isolated process, accepts a read-only descriptor, bounds ZIP parsing/decompression and does not extract arbitrary files.
-- GitHub Actions in the Android CI workflow are pinned to immutable commit SHAs. Dependabot checks Gradle and GitHub Actions weekly.
+- All GitHub Actions workflows pin actions to immutable commit SHAs; Android CI checks every workflow for compliance. Dependabot checks Gradle and GitHub Actions weekly.
 - CI generates and validates an SPDX JSON software bill of materials and retains it as a separate 14-day workflow artifact. This inventory does not establish that dependencies are vulnerability-free.
 
 ## Local event log limitations
