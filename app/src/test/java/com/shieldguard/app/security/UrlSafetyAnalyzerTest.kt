@@ -89,6 +89,27 @@ class UrlSafetyAnalyzerTest {
         assertTrue(result.host?.contains("xn--") == true)
     }
 
+    @Test fun mixedLatinAndCyrillicLabelGetsSpecificLookalikeWarning() {
+        val result = UrlSafetyAnalyzer.analyze("https://раypal.example/")
+        assertEquals(UrlRisk.REVIEW, result.risk)
+        assertTrue(result.findings.any { it.title == "Internationalized hostname" })
+        assertTrue(result.findings.any { it.title == "Mixed-script hostname label" })
+        assertTrue(result.findings.any { it.detail.contains("not proof") })
+    }
+
+    @Test fun singleScriptInternationalizedLabelIsNotCalledMixedScript() {
+        val result = UrlSafetyAnalyzer.analyze("https://пример.рф/")
+        assertEquals(UrlRisk.REVIEW, result.risk)
+        assertTrue(result.findings.any { it.title == "Internationalized hostname" })
+        assertFalse(result.findings.any { it.title == "Mixed-script hostname label" })
+    }
+
+    @Test fun ordinaryAsciiHostnameIsNotCalledMixedScript() {
+        val result = UrlSafetyAnalyzer.analyze("https://paypal.example/")
+        assertEquals(UrlRisk.NO_LOCAL_WARNING, result.risk)
+        assertFalse(result.findings.any { it.title == "Mixed-script hostname label" })
+    }
+
     @Test fun nonWebSchemesAreRejected() {
         assertEquals(UrlRisk.INVALID, UrlSafetyAnalyzer.analyze("javascript:alert(1)").risk)
         assertEquals(UrlRisk.INVALID, UrlSafetyAnalyzer.analyze("file:///etc/passwd").risk)

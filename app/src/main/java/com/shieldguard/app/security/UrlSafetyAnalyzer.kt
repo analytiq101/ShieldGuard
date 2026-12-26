@@ -163,6 +163,12 @@ object UrlSafetyAnalyzer {
                 "The hostname has many subdomain levels. Check which registered domain actually owns the site."
             )
         }
+        if (hasMixedScriptLabel(asciiHost)) {
+            findings += UrlFinding(
+                "Mixed-script hostname label",
+                "At least one hostname label combines different writing systems. This can be used in look-alike domains; it is a warning for careful review, not proof that the site is malicious."
+            )
+        }
         if (rawHost.length != asciiHost.length && findings.none { it.title == "Internationalized hostname" }) {
             findings += UrlFinding(
                 "Hostname normalization",
@@ -198,6 +204,35 @@ object UrlSafetyAnalyzer {
         findings = listOf(UrlFinding("Invalid address", reason)),
         explanation = reason
     )
+
+    /**
+     * Heuristic IDN check: detect labels that combine distinct Unicode writing
+     * systems. COMMON and INHERITED characters (digits, hyphens, combining marks)
+     * do not create a mixed-script result. This is not full Unicode confusable
+     * detection and deliberately does not classify single-script IDNs as mixed.
+     */
+    private fun hasMixedScriptLabel(asciiHost: String): Boolean {
+        return asciiHost.split('.').any { asciiLabel ->
+            val unicodeLabel = try {
+                IDN.toUnicode(asciiLabel)
+            } catch (_: Exception) {
+                asciiLabel
+            }
+            val scripts = mutableSetOf<Character.UnicodeScript>()
+            var index = 0
+            while (index < unicodeLabel.length) {
+                val codePoint = unicodeLabel.codePointAt(index)
+                val script = Character.UnicodeScript.of(codePoint)
+                if (script != Character.UnicodeScript.COMMON &&
+                    script != Character.UnicodeScript.INHERITED &&
+                    script != Character.UnicodeScript.UNKNOWN
+                ) scripts += script
+                if (scripts.size > 1) return@any true
+                index += Character.charCount(codePoint)
+            }
+            false
+        }
+    }
 
     private fun isIpAddress(host: String): Boolean =
         ipv4Pattern.matches(host) || host.contains(':')
