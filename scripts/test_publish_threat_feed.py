@@ -15,6 +15,8 @@ from scripts.publish_threat_feed import (
     hash_url,
     parse_phishtank,
     sign_envelope,
+    is_allowed_phishtank_url,
+    atomic_write_feed,
 )
 
 
@@ -41,6 +43,36 @@ class PublishThreatFeedTests(unittest.TestCase):
                          "https://example.com/login")
         self.assertEqual(hash_url("https://Example.COM:443/login#fragment"),
                          hash_url("https://example.com/login"))
+
+    def test_phishtank_redirect_policy_allows_only_https_allowlisted_hosts(self):
+        self.assertTrue(is_allowed_phishtank_url("https://data.phishtank.com/data.json"))
+        self.assertTrue(is_allowed_phishtank_url("https://phishtank.org/feed"))
+        self.assertFalse(is_allowed_phishtank_url("http://data.phishtank.com/feed"))
+        self.assertFalse(is_allowed_phishtank_url("https://attacker.example/feed"))
+        self.assertFalse(is_allowed_phishtank_url("https://data.phishtank.com.attacker.example/feed"))
+        self.assertFalse(is_allowed_phishtank_url("https://user@data.phishtank.com/feed"))
+        self.assertFalse(is_allowed_phishtank_url("https://data.phishtank.com:8443/feed"))
+
+    def test_atomic_feed_write_replaces_file_and_cleans_temporary_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "latest.json"
+            atomic_write_feed(output, b"new-feed")
+            self.assertEqual(b"new-feed", output.read_bytes())
+            self.assertEqual(["latest.json"], sorted(path.name for path in Path(temp).iterdir()))
+
+    def test_atomic_feed_write_refuses_symlink_destination(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            target = directory / "target.json"
+            target.write_bytes(b"keep")
+            output = directory / "latest.json"
+            try:
+                output.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks are unavailable on this test platform.")
+            with self.assertRaises(ValueError):
+                atomic_write_feed(output, b"overwrite")
+            self.assertEqual(b"keep", target.read_bytes())
 
     def test_rejects_userinfo_non_web_and_ipv6(self):
         self.assertIsNone(canonicalize_url("https://user@example.com/login"))

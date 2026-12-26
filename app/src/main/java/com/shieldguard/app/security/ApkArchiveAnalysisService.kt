@@ -56,7 +56,7 @@ class ApkArchiveAnalysisService : Service() {
                     putBoolean(KEY_SUCCESS, false)
                     putString(KEY_ERROR, failure.message ?: "APK archive preflight failed.")
                 }
-                runCatching { descriptor.close() }
+                try { descriptor.close() } catch (_: IOException) { }
             }
             true
         })

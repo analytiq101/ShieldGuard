@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 PHISHTANK_URL = "https://data.phishtank.com/data/online-valid.json"
 USER_AGENT = "ShieldGuard-ThreatFeed/0.1 (https://github.com/analytiq101/ShieldGuard)"
@@ -143,8 +143,12 @@ def _verify_signature(payload: bytes, digest: str, version: int, signature: byte
 
 def current_feed_state(path: Path, private_key: Path) -> tuple[int, set[str]]:
     """Trust existing feed state only after digest, signature and payload validation."""
+    if path.is_symlink():
+        raise ValueError("Existing threat-feed path is a symlink; refusing to follow it.")
     if not path.exists():
         return 0, set()
+    if not path.is_file():
+        raise ValueError("Existing threat-feed path is not a regular file.")
     if path.stat().st_size > MAX_COMPRESSED_FEED_BYTES * 2:
         raise ValueError("Existing threat-feed envelope exceeds the size limit.")
     envelope = json.loads(path.read_text(encoding="utf-8"))
@@ -243,13 +247,64 @@ def assert_pinned_signing_key(private_key: Path) -> None:
         raise ValueError("Configured signing key does not match the public key pinned in the Android app.")
 
 
+PHISHTANK_ALLOWED_HOSTS = {"data.phishtank.com", "www.phishtank.org", "phishtank.org"}
+
+
+def is_allowed_phishtank_url(value: str) -> bool:
+    try:
+        parsed = urlsplit(value)
+        return (
+            parsed.scheme == "https"
+            and parsed.hostname in PHISHTANK_ALLOWED_HOSTS
+            and parsed.username is None
+            and parsed.password is None
+            and parsed.port in (None, 443)
+        )
+    except ValueError:
+        return False
+
+
+class PhishTankRedirectPolicy(HTTPRedirectHandler):
+    """Reject unsafe destinations at every redirect hop, not only at the end."""
+
+    def redirect_request(self, request, file_pointer, code, message, headers, new_url):
+        if not is_allowed_phishtank_url(new_url):
+            raise ValueError("PhishTank redirected to an unexpected destination.")
+        return super().redirect_request(request, file_pointer, code, message, headers, new_url)
+
+
+def atomic_write_feed(output: Path, content: bytes) -> None:
+    """Replace the feed atomically without following a pre-existing output symlink."""
+    import os
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if output.is_symlink():
+        raise ValueError("Refusing to replace a symlink at the threat-feed output path.")
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{output.name}.", suffix=".tmp", dir=output.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if output.is_symlink():
+            raise ValueError("Threat-feed output became a symlink before replacement.")
+        os.replace(temporary, output)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def fetch_phishtank() -> bytes:
     request = Request(PHISHTANK_URL, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    with urlopen(request, timeout=60) as response:
-        final = urlsplit(response.geturl())
-        allowed_hosts = {"data.phishtank.com", "www.phishtank.org", "phishtank.org"}
-        if final.scheme != "https" or final.hostname not in allowed_hosts:
-            raise ValueError("PhishTank redirected to an unexpected destination.")
+    opener = build_opener(PhishTankRedirectPolicy())
+    with opener.open(request, timeout=60) as response:
+        if not is_allowed_phishtank_url(response.geturl()):
+            raise ValueError("PhishTank response came from an unexpected destination.")
         raw = response.read(MAX_SOURCE_BYTES + 1)
     if len(raw) > MAX_SOURCE_BYTES:
         raise ValueError("PhishTank source exceeds the source size limit.")
@@ -268,10 +323,7 @@ def publish(private_key: Path, output: Path) -> bool:
     generated_at = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     payload = build_payload(hashes, generated_at)
     envelope = sign_envelope(payload, current_version + 1, private_key)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_suffix(output.suffix + ".tmp")
-    temporary.write_bytes(envelope)
-    temporary.replace(output)
+    atomic_write_feed(output, envelope)
     print(f"Published signed PhishTank feed version {current_version + 1} with {len(hashes)} URL hashes.")
     return True
 

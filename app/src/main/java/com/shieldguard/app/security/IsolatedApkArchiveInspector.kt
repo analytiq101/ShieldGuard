@@ -103,7 +103,13 @@ internal object IsolatedApkArchiveInspector {
             }
             return result.get() ?: throw IOException(failure.get() ?: "APK archive preflight failed.")
         } finally {
-            if (bound) runCatching { appContext.unbindService(connection) }
+            if (bound) {
+                try {
+                    appContext.unbindService(connection)
+                } catch (_: IllegalArgumentException) {
+                    // The framework may already have removed a failed binding.
+                }
+            }
             descriptor.close()
         }
     }
