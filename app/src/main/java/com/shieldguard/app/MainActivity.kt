@@ -54,8 +54,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ShieldGuardHome() {
     val context = LocalContext.current
+    // Capture only the process-lifetime context in work owned by viewModelScope.
+    // Activity context remains local to immediate UI interactions below.
+    val appContext = context.applicationContext
     val vm: ShieldGuardViewModel = viewModel()
-    vm.initialize(context.applicationContext)
+    vm.initialize(appContext)
 
     // These delegates point to ViewModel-owned state. They survive Activity
     // recreation, while long-running work is owned by viewModelScope.
@@ -94,7 +97,7 @@ private fun ShieldGuardHome() {
             scope.launch {
                 try {
                     apkResult = withContext(Dispatchers.IO) {
-                        ApkInspector(context.applicationContext).inspect(uri)
+                        ApkInspector(appContext).inspect(uri)
                     }
                     recordSecurityEvent(SecurityEventType.APK_INSPECTION_COMPLETED)
                 } catch (e: Exception) {
@@ -132,7 +135,7 @@ private fun ShieldGuardHome() {
                                 scope.launch {
                                     try {
                                         val scanResult = withContext(Dispatchers.IO) {
-                                            val found = InstalledAppScanner(context.applicationContext).scan()
+                                            val found = InstalledAppScanner(appContext).scan()
                                             val diff = appSnapshotMonitor.compareAndStore(found)
                                             found to diff
                                         }
