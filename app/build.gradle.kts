@@ -5,7 +5,7 @@ plugins {
 android {
     namespace = "com.shieldguard.app"
     compileSdk = 37
-    compileSdkExtension = 2
+    compileSdkMinor = 1
     defaultConfig {
         applicationId = "com.shieldguard.app"
         minSdk = 26
