@@ -81,33 +81,50 @@ jobs:
             assembleOfflineDebug assembleHybridDebug \
             assembleOfflineRelease assembleHybridRelease \
             --stacktrace
-      - name: Generate SPDX software bill of materials
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
-        with:
-          path: .
-          format: spdx-json
-          syft-version: "v1.58.0"
-          output-file: shieldguard-sbom.spdx.json
-          artifact-name: shieldguard-sbom.spdx.json
-          dependency-snapshot: false
-          upload-artifact: true
-          upload-artifact-retention: 14
-          upload-release-assets: false
-      - name: Validate generated SPDX document
+      - name: Generate resolved Gradle dependency SBOM
+        run: |
+          set -euo pipefail
+          gradle --no-daemon cyclonedxBom --stacktrace
+          cp build/reports/cyclonedx/bom.json shieldguard-sbom.cdx.json
+      - name: Validate resolved CycloneDX dependency document
         run: |
           python3 - <<'PY'
           import json
           from pathlib import Path
 
-          path = Path("shieldguard-sbom.spdx.json")
+          path = Path("shieldguard-sbom.cdx.json")
           document = json.loads(path.read_text(encoding="utf-8"))
-          if not str(document.get("spdxVersion", "")).startswith("SPDX-2."):
-              raise SystemExit("SBOM is missing a supported SPDX version")
-          if not isinstance(document.get("packages"), list):
-              raise SystemExit("SBOM package inventory is missing")
-          print(f"Validated SPDX document with {len(document['packages'])} package entries.")
+          if document.get("bomFormat") != "CycloneDX":
+              raise SystemExit("Generated SBOM is not CycloneDX JSON")
+          if not str(document.get("specVersion", "")).startswith("1."):
+              raise SystemExit("CycloneDX SBOM has no supported schema version")
+          components = document.get("components")
+          dependencies = document.get("dependencies")
+          if not isinstance(components, list) or len(components) < 10:
+              raise SystemExit(
+                  f"Resolved Gradle SBOM is unexpectedly incomplete: {len(components or [])} components"
+              )
+          if not isinstance(dependencies, list) or not dependencies:
+              raise SystemExit("CycloneDX dependency relationship graph is missing")
+          missing_purls = [
+              component.get("name", "<unnamed>")
+              for component in components
+              if component.get("type") == "library" and not component.get("purl")
+          ]
+          if missing_purls:
+              raise SystemExit("SBOM libraries missing package URLs: " + ", ".join(missing_purls[:10]))
+          print(
+              f"Validated CycloneDX SBOM: {len(components)} resolved components, "
+              f"{len(dependencies)} dependency relationship nodes."
+          )
           PY
-
+      - name: Upload resolved Gradle dependency SBOM
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: shieldguard-sbom.cdx.json
+          path: shieldguard-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify offline APKs have no INTERNET permission
         shell: bash
         run: |
@@ -173,8 +190,8 @@ jobs:
     uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
     with:
       runs-on: ubuntu-26.04
-      download-artifact: shieldguard-sbom.spdx.json
+      download-artifact: shieldguard-sbom.cdx.json
       scan-args: |-
-        -L ./shieldguard-sbom.spdx.json
+        -L ./shieldguard-sbom.cdx.json
       upload-sarif: false
       fail-on-vuln: false
