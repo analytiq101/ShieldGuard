@@ -197,6 +197,17 @@ jobs:
             app/build/reports/lint-results-*.html
             app/build/reports/lint-results-*.sarif
             app/build/reports/lint-results-*.xml
+      - name: Upload connected Android test diagnostics when validation fails
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ShieldGuard-android-test-diagnostics
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            app/build/reports/androidTests/connected/**
+            app/build/outputs/androidTest-results/**
+            app/build/outputs/logs/**
       - name: Upload APKs and test reports
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
