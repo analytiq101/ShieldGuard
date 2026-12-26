@@ -41,9 +41,9 @@ internal object AppSnapshotCodec {
         val result = LinkedHashMap<String, AppSnapshotRecord>(array.length())
         for (index in 0 until array.length()) {
             val item = array.getJSONObject(index)
-            val packageName = item.getString("package")
-            val versionName = item.getString("version")
-            val signer = item.optString("signer").takeIf { it.isNotBlank() }
+            val packageName = item.requiredString("package")
+            val versionName = item.requiredString("version")
+            val signer = item.requiredString("signer").takeIf { it.isNotBlank() }
             require(packageName.isNotBlank() && packageName.length <= MAX_FIELD_LENGTH)
             require(versionName.length <= MAX_FIELD_LENGTH)
             require(signer == null || signer.matches(Regex("[0-9A-Fa-f]{64}"))) {
@@ -64,6 +64,12 @@ internal object AppSnapshotCodec {
         return result
     }
 
+    private fun JSONObject.requiredString(key: String): String {
+        val value = get(key)
+        require(value is String) { "Stored app security snapshot field '$key' must be a string." }
+        return value
+    }
+
     private fun JSONObject.stringSet(key: String): Set<String> {
         val array = getJSONArray(key)
         require(array.length() <= MAX_PERMISSIONS_PER_APP) {
@@ -71,11 +77,16 @@ internal object AppSnapshotCodec {
         }
         return buildSet {
             for (index in 0 until array.length()) {
-                val value = array.getString(index)
-                require(value.isNotBlank() && value.length <= MAX_FIELD_LENGTH) {
+                val rawValue = array.get(index)
+                require(rawValue is String) {
+                    "Stored app security snapshot permission entries must be strings."
+                }
+                require(rawValue.isNotBlank() && rawValue.length <= MAX_FIELD_LENGTH) {
                     "Stored app security snapshot contains an invalid permission entry."
                 }
-                add(value)
+                require(add(rawValue)) {
+                    "Stored app security snapshot contains duplicate permission entries."
+                }
             }
         }
     }
