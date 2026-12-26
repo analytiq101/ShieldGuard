@@ -28,7 +28,7 @@ object UrlSafetyAnalyzer {
     private val schemePattern = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
     private val ipv4Pattern = Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")
 
-    fun analyze(input: String): UrlAssessment {
+    fun analyze(input: String, verifiedThreatFeed: VerifiedThreatFeed? = null): UrlAssessment {
         val submitted = input.trim()
         if (submitted.isEmpty() || submitted.length > 4096 ||
             submitted.any { it.code < 0x20 || it.code == 0x7f }
@@ -144,8 +144,14 @@ object UrlSafetyAnalyzer {
             )
         }
 
+        if (verifiedThreatFeed?.matchesHost(asciiHost) == true) {
+            findings += UrlFinding(
+                "Known malicious domain",
+                "This hostname matches a domain in the currently verified threat feed. Do not visit or enter credentials."
+            )
+        }
         val risk = when {
-            findings.any { it.title == "Embedded login information" || it.title == "Local or private network destination" } -> UrlRisk.HIGH_RISK
+            findings.any { it.title == "Known malicious domain" || it.title == "Embedded login information" || it.title == "Local or private network destination" } -> UrlRisk.HIGH_RISK
             findings.isNotEmpty() -> UrlRisk.REVIEW
             else -> UrlRisk.NO_LOCAL_WARNING
         }
