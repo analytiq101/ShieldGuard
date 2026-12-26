@@ -155,5 +155,12 @@ class ApkArchiveAnalysisService : Service() {
         const val KEY_MANIFEST_BYTES = "manifest_bytes"
         const val KEY_DEX_BYTES = "dex_bytes"
         const val KEY_NATIVE_BYTES = "native_bytes"
+        const val KEY_PACKAGE_NAME = "package_name"
+        const val KEY_VERSION_NAME = "version_name"
+        const val KEY_VERSION_CODE = "version_code"
+        const val KEY_MIN_SDK = "min_sdk"
+        const val KEY_TARGET_SDK = "target_sdk"
+        const val KEY_PERMISSIONS = "permissions"
+        const val KEY_SIGNER_SHA256 = "signer_sha256"
     }
 }
