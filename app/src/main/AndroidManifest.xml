@@ -1,10 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    <application android:allowBackup="false" android:label="ShieldGuard"
-        android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar"
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+        Broad visibility is required by ShieldGuard's core installed-app security scanner:
+        it must inspect apps beyond the launcher-visible subset to identify risky permissions
+        and signing certificates. This is an eligible security/antivirus use case, subject
+        to Google Play's QUERY_ALL_PACKAGES declaration and user-data disclosure requirements.
+        The scanner processes results on-device and does not upload the app inventory.
+    -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
+    <application
+        android:allowBackup="false"
+        android:label="ShieldGuard"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
