@@ -68,6 +68,20 @@ class UrlSafetyAnalyzerTest {
         assertTrue(result.findings.any { it.title == "IP-address destination" })
     }
 
+    @Test fun ipv6LoopbackAndUniqueLocalAddressesAreHighRisk() {
+        val loopback = UrlSafetyAnalyzer.analyze("http://[::1]/")
+        val uniqueLocal = UrlSafetyAnalyzer.analyze("http://[fd12:3456::1]/")
+        assertEquals(UrlRisk.HIGH_RISK, loopback.risk)
+        assertEquals(UrlRisk.HIGH_RISK, uniqueLocal.risk)
+        assertTrue(uniqueLocal.findings.any { it.title == "Local or private network destination" })
+    }
+
+    @Test fun ipv6LinkLocalAddressIsHighRisk() {
+        val result = UrlSafetyAnalyzer.analyze("http://[fe80::1]/")
+        assertEquals(UrlRisk.HIGH_RISK, result.risk)
+        assertTrue(result.findings.any { it.title == "Local or private network destination" })
+    }
+
     @Test fun internationalizedHostnamesAreFlaggedForHumanReview() {
         val result = UrlSafetyAnalyzer.analyze("https://пример.рф")
         assertEquals(UrlRisk.REVIEW, result.risk)
