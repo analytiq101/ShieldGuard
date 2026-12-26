@@ -14,7 +14,7 @@ import javax.net.ssl.HttpsURLConnection
  * supply release-controlled configuration and the durable highest accepted version.
  * Redirects are never followed, and the downloaded bytes are bounded before parsing.
  */
-class ThreatFeedUpdateClient(
+class ThreatFeedUpdateClient internal constructor(
     private val cache: ThreatFeedCache,
     private val connectionFactory: FeedConnectionFactory = HttpsFeedConnectionFactory()
 ) {
