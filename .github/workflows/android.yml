@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
+      - name: Configure Git's initial branch name
+        run: git config --global init.defaultBranch main
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Verify all workflow actions use immutable commit SHAs
@@ -187,7 +189,7 @@ jobs:
       actions: read
       contents: read
       security-events: write
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
     with:
       runs-on: ubuntu-26.04
       download-artifact: shieldguard-sbom.cdx.json

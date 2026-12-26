@@ -132,7 +132,7 @@ private fun ShieldGuardHome() {
                                 scope.launch {
                                     try {
                                         val scanResult = withContext(Dispatchers.IO) {
-                                            val found = InstalledAppScanner(context).scan()
+                                            val found = InstalledAppScanner(context.applicationContext).scan()
                                             val diff = appSnapshotMonitor.compareAndStore(found)
                                             found to diff
                                         }
