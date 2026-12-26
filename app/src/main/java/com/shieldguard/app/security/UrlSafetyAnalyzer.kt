@@ -1,6 +1,7 @@
 package com.shieldguard.app.security
 
 import java.net.IDN
+import java.net.InetAddress
 import java.net.URI
 import java.util.Locale
 
@@ -180,6 +181,24 @@ object UrlSafetyAnalyzer {
         if (host == "localhost" || host.endsWith(".localhost") ||
             host.endsWith(".local") || host.endsWith(".internal")
         ) return true
+
+        if (host.contains(':')) {
+            // Only parse a syntactically identified IPv6 literal here; never resolve a
+            // hostname or perform network access during URL inspection.
+            val address = try {
+                InetAddress.getByName(host)
+            } catch (_: Exception) {
+                return false
+            }
+            val bytes = address.address
+            val first = bytes.firstOrNull()?.toInt()?.and(0xff) ?: return false
+            return address.isAnyLocalAddress || address.isLoopbackAddress ||
+                address.isLinkLocalAddress || address.isSiteLocalAddress ||
+                // IPv6 unique-local space (fc00::/7) is private even on runtimes
+                // that do not classify it as site-local.
+                (bytes.size == 16 && (first and 0xfe) == 0xfc)
+        }
+
         if (!ipv4Pattern.matches(host)) return false
         val octets = host.split('.').mapNotNull { it.toIntOrNull() }
         if (octets.size != 4 || octets.any { it !in 0..255 }) return false
