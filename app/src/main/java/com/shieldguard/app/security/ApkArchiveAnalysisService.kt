@@ -2,6 +2,8 @@ package com.shieldguard.app.security
 
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -40,7 +42,10 @@ class ApkArchiveAnalysisService : Service() {
                 return@Handler true
             }
             try {
-                val summary = descriptor.use { ApkArchiveParser.inspect(ParcelFileDescriptorReader(it)) }
+                val (summary, packageInfo) = descriptor.use { fd ->
+                    val archive = ApkArchiveParser.inspect(ParcelFileDescriptorReader(fd))
+                    archive to readPackageMetadata(fd)
+                }
                 reply {
                     putBoolean(KEY_SUCCESS, true)
                     putInt(KEY_ENTRY_COUNT, summary.entryCount)
@@ -50,6 +55,13 @@ class ApkArchiveAnalysisService : Service() {
                     putInt(KEY_MANIFEST_BYTES, summary.manifestBytes)
                     putLong(KEY_DEX_BYTES, summary.dexBytes)
                     putLong(KEY_NATIVE_BYTES, summary.nativeLibraryBytes)
+                    putString(KEY_PACKAGE_NAME, packageInfo.packageName)
+                    putString(KEY_VERSION_NAME, packageInfo.versionName)
+                    putLong(KEY_VERSION_CODE, packageInfo.versionCode)
+                    putInt(KEY_MIN_SDK, packageInfo.minSdk)
+                    putInt(KEY_TARGET_SDK, packageInfo.targetSdk)
+                    putStringArray(KEY_PERMISSIONS, packageInfo.permissions.toTypedArray())
+                    packageInfo.signerSha256?.let { putString(KEY_SIGNER_SHA256, it) }
                 }
             } catch (failure: Exception) {
                 reply {
@@ -61,6 +73,38 @@ class ApkArchiveAnalysisService : Service() {
             true
         })
     }
+
+    @Suppress("DEPRECATION")
+    private fun readPackageMetadata(descriptor: ParcelFileDescriptor): PackageMetadata {
+        val path = "/proc/self/fd/" + descriptor.fd
+        val flags = PackageManager.GET_PERMISSIONS or
+            if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+            else PackageManager.GET_SIGNATURES
+        val info = if (Build.VERSION.SDK_INT >= 33) {
+            packageManager.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            packageManager.getPackageArchiveInfo(path, flags)
+        } ?: throw IOException("Android could not read this APK's package metadata.")
+        val appInfo = info.applicationInfo ?: throw IOException("APK application metadata is missing.")
+        val permissions = info.requestedPermissions.orEmpty().distinct().sorted()
+        require(permissions.size <= 512 && permissions.all { it.length <= 512 }) {
+            "APK declares too many or oversized permissions for safe metadata transfer."
+        }
+        val certificates = if (Build.VERSION.SDK_INT >= 28) {
+            info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }
+        } else {
+            info.signatures?.map { it.toByteArray() }
+        }.orEmpty()
+        val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        return PackageMetadata(info.packageName, info.versionName ?: "Unknown", versionCode,
+            appInfo.minSdkVersion, appInfo.targetSdkVersion, permissions,
+            SignerFingerprint.fromCertificates(certificates))
+    }
+
+    private data class PackageMetadata(
+        val packageName: String, val versionName: String, val versionCode: Long,
+        val minSdk: Int, val targetSdk: Int, val permissions: List<String>, val signerSha256: String?
+    )
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
