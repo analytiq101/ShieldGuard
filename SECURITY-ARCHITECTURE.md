@@ -13,7 +13,7 @@
 | Local data cleanup | Clears transient screen state and ShieldGuard-owned APK inspection files; backup and device-transfer backup disabled | Cannot delete other apps' data or revoke their permissions. Security event log is separately retained and bounded. |
 | Security event log | App-private append-only event categories and timestamps, HMAC-SHA256 chain using a non-exportable Android Keystore key, strict record/file limits, integrity checks before append/read | No identifiers, URLs, file names, permission lists, or scan details. Detects edits/reordering and whole-file deletion while key remains; cannot prove valid-tail truncation or resist a fully compromised OS. Fails closed at 512 events / 256 KiB; no silent rotation. |
 | Threat feed | P-256 ECDSA signature verification, SHA-256 payload digest, bounded envelope and decompression, schema validation, pinned public key, manual opt-in HTTPS update, atomic file replacement | Production signing secret must remain only in protected GitHub Actions secrets. Feed source and update endpoint remain external dependencies. |
-| Build supply chain | CI actions pinned to verified immutable commit SHAs; weekly free Dependabot checks for Gradle and GitHub Actions; SPDX JSON SBOM generated and uploaded as a 14-day CI artifact | SBOM is an inventory aid, not proof of vulnerability-free dependencies or reproducible builds. Review Dependabot PRs and validate upgrades through the full CI gates. |
+| Build supply chain | CI actions pinned to verified immutable commit SHAs; weekly free Dependabot checks for Gradle and GitHub Actions; SPDX JSON SBOM generated with pinned Syft 1.58.0 and uploaded as a 14-day CI artifact | SBOM is an inventory aid, not proof of vulnerability-free dependencies or reproducible builds. Review Dependabot PRs and validate upgrades through the full CI gates. |
 
 ## Security work included in the current hardening batch
 
@@ -67,7 +67,7 @@
 ### Batch H — supply-chain visibility (in CI validation)
 - CI actions use immutable commit SHA references, with human-readable upstream version comments.
 - Dependabot checks Gradle and GitHub Actions weekly; generated update PRs remain subject to the same Android tests, lint, offline/hybrid manifest checks, and release builds.
-- CI generates an SPDX JSON SBOM, validates the SPDX document structure, and uploads it as a separate 14-day artifact. Dependency snapshot publication is disabled.
+- CI generates an SPDX JSON SBOM with Syft 1.58.0 pinned, validates the SPDX document structure, and uploads it as a separate 14-day artifact. Dependency snapshot publication is disabled.
 
 ## Explicitly deferred or excluded
 
@@ -87,7 +87,7 @@ A feature is not complete because code compiles. Each batch needs:
 - resource and performance measurements for parsers and native engines;
 - a human-readable record of what was tested and what remains unverified.
 
-**Current status (2026-12-26):** CI #40 passed parser type correction, #41 passed strict ZIP general-purpose flag validation, #42 passed complete signer-set fingerprinting plus detection of a previously known signer becoming unavailable, and #44 passed the security event-log batch. CI #44 completed Android unit tests, lint, all build variants, offline INTERNET-permission checks, and APK/test-report artifact uploads. The supply-chain batch (immutable action pins, Dependabot, and SPDX SBOM) is committed separately and awaits its own CI run. YARA-X is not implemented.
+**Current status (2026-12-26):** CI #40 passed parser type correction, #41 passed strict ZIP general-purpose flag validation, #42 passed complete signer-set fingerprinting plus detection of a previously known signer becoming unavailable, #44 passed the security event-log batch, and #45 passed immutable action pins, Dependabot configuration, SPDX SBOM generation/validation, Android tests, lint, all build variants, offline INTERNET-permission checks, and artifact uploads. YARA-X is not implemented.
 
 ## Implementation checkpoint — Batch B
 
@@ -108,3 +108,8 @@ The app records only fixed event categories and timestamps for successful app sc
 ## Quarantine boundary review
 
 Quarantine is not implemented. APK inspection cache files are temporary parser inputs, not quarantined threats. No current code moves, disables, or deletes selected APKs or installed apps as a remediation action. Any future quarantine must be user-selected, app-private, hash-verified, reversible, and confirmation-gated as specified in Batch F.
+
+
+## Implementation checkpoint — CI #45 supply-chain controls
+
+CI #45 passed with immutable action references, weekly Dependabot configuration, SPDX JSON generation using pinned Syft 1.58.0, structural SBOM validation, offline/hybrid manifest permission checks, Android unit tests, lint, all debug/release build variants, and artifact uploads. The SBOM is an inventory artifact and does not establish that dependencies are vulnerability-free.

@@ -37,6 +37,13 @@ class ThreatFeedPayloadTest {
         assertFalse(first == otherPath)
         assertFalse(first == otherScheme)
     }
+    @Test fun urlHasherTreatsTrailingDotAsEquivalentFullyQualifiedDomain() {
+        assertEquals(
+            ThreatFeedUrlHasher.sha256("https://example.com/login"),
+            ThreatFeedUrlHasher.sha256("https://EXAMPLE.com./login")
+        )
+    }
+
     @Test fun urlHasherRejectsCredentialsAndNonWebSchemes() {
         assertEquals(null, ThreatFeedUrlHasher.sha256("https://user@example.com/login"))
         assertEquals(null, ThreatFeedUrlHasher.sha256("file:///etc/passwd"))

@@ -383,7 +383,10 @@ private fun ShieldGuardHome() {
                             val cleanup = runCatching {
                                 com.shieldguard.app.security.LocalDataManager.clearInspectionCache(context.cacheDir)
                             }
-                            recordSecurityEvent(SecurityEventType.INSPECTION_CACHE_CLEARED)
+                            val cleanupResult = cleanup.getOrNull()
+                            if (cleanupResult?.success == true) {
+                                recordSecurityEvent(SecurityEventType.INSPECTION_CACHE_CLEARED)
+                            }
                             apps = emptyList()
                             scanned = false
                             scanning = false

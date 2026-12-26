@@ -90,9 +90,11 @@ object ThreatFeedUrlHasher {
         val rawHost = hostPort.first
         if (rawHost.startsWith("[") || rawHost.contains(':')) return null
         val host = try {
-            java.net.IDN.toASCII(rawHost, java.net.IDN.USE_STD3_ASCII_RULES).lowercase(java.util.Locale.ROOT)
+            java.net.IDN.toASCII(rawHost, java.net.IDN.USE_STD3_ASCII_RULES)
+                .lowercase(java.util.Locale.ROOT)
+                .removeSuffix(".")
         } catch (_: IllegalArgumentException) { return null }
-        if (host.isBlank() || host.endsWith(".") || host.split('.').any { it.isEmpty() }) return null
+        if (host.isBlank() || host.split('.').any { it.isEmpty() }) return null
         val port = hostPort.second
         if (port != null && port !in 1..65535) return null
         val effectivePort = when {

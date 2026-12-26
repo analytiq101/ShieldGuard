@@ -68,13 +68,15 @@ object UrlRiskAnalyzer {
             } else if (rawHost.contains(':')) {
                 return invalid("IPv6 host format is invalid.")
             } else {
-                IDN.toASCII(rawHost, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT)
+                IDN.toASCII(rawHost, IDN.USE_STD3_ASCII_RULES)
+                    .lowercase(Locale.ROOT)
+                    .removeSuffix(".")
             }
         } catch (_: IllegalArgumentException) {
             return invalid("URL host contains invalid internationalized-domain characters.")
         }
 
-        if (host.isBlank() || host.startsWith(".") || host.endsWith(".") ||
+        if (host.isBlank() || host.startsWith(".") ||
             host.split('.').any { it.isEmpty() }) {
             return invalid("URL host is malformed.")
         }

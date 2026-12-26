@@ -25,3 +25,5 @@ Do not publish exploitable vulnerabilities or private data in public issues. Use
 
 ## Quarantine status
 Quarantine is not currently implemented. APK inspection cache cleanup is not quarantine, and ShieldGuard does not automatically delete or modify other apps or user-selected files.
+
+- SPDX SBOM generation uses a pinned Syft release (1.58.0) to make the scanner version explicit and reviewable.

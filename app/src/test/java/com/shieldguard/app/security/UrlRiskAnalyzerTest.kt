@@ -72,6 +72,16 @@ class UrlRiskAnalyzerTest {
         assertEquals(100, result.score)
     }
 
+    @Test fun trailingDotDomainMatchesTheSameCanonicalFeedEntry() {
+        val canonicalHash = ThreatFeedUrlHasher.sha256("https://example.com/login")!!
+        assertEquals(canonicalHash, ThreatFeedUrlHasher.sha256("https://EXAMPLE.com./login"))
+        val result = UrlRiskAnalyzer.analyze("https://EXAMPLE.com./login", setOf(canonicalHash))
+        assertTrue(result.isValid)
+        assertEquals("example.com", result.host)
+        assertEquals(100, result.score)
+        assertEquals(UrlRiskLevel.HIGH, result.level)
+    }
+
     @Test fun userInfoUrlDoesNotMatchExactUrlFeedHash() {
         val canonicalHash = ThreatFeedUrlHasher.sha256("https://attacker.example/login")!!
         val result = UrlRiskAnalyzer.analyze(
