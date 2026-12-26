@@ -59,11 +59,10 @@ class AndroidApkAnalyzer(private val packageManager: PackageManager) {
         val debuggable = app.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         val allowBackup = app.flags and ApplicationInfo.FLAG_ALLOW_BACKUP != 0
         val testOnly = app.flags and ApplicationInfo.FLAG_TEST_ONLY != 0
-        val cleartextAllowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            app.usesCleartextTraffic
-        } else {
-            false
-        }
+        // PackageManager exposes this manifest attribute through the public
+        // ApplicationInfo flag rather than a Kotlin property.
+        val cleartextAllowed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            (app.flags and ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC) != 0
         val permissions = info.requestedPermissions?.toList().orEmpty().distinct().sorted()
         val signers = signerCertificates(info).map { signature ->
             MessageDigest.getInstance("SHA-256").digest(signature).joinToString("") {
