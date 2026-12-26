@@ -1,8 +1,13 @@
 package com.shieldguard.app
 
 import android.os.Bundle
+import android.net.Uri
+import java.io.File
+import java.io.FileOutputStream
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,6 +18,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shieldguard.app.security.InstalledApp
 import com.shieldguard.app.security.InstalledAppScanner
+import com.shieldguard.app.security.ApkStaticAnalyzer
+import com.shieldguard.app.security.ApkStaticReport
+import com.shieldguard.app.security.ApkFindingSeverity
 import com.shieldguard.app.security.PermissionGrantState
 import com.shieldguard.app.security.RiskLevel
 import com.shieldguard.app.security.UrlAssessment
@@ -45,6 +53,48 @@ private fun ShieldGuardHome() {
     var error by remember { mutableStateOf<String?>(null) }
     var urlInput by remember { mutableStateOf("") }
     var urlAssessment by remember { mutableStateOf<UrlAssessment?>(null) }
+    var apkReport by remember { mutableStateOf<ApkStaticReport?>(null) }
+    var apkScanning by remember { mutableStateOf(false) }
+    var apkError by remember { mutableStateOf<String?>(null) }
+    val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null && !apkScanning) {
+            apkScanning = true
+            apkError = null
+            apkReport = null
+            scope.launch {
+                var stagedFile: File? = null
+                try {
+                    val report = withContext(Dispatchers.IO) {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: error("Unable to read the selected file.")
+                        stagedFile = File.createTempFile("shieldguard-apk-", ".apk", context.cacheDir)
+                        input.use { source ->
+                            FileOutputStream(stagedFile!!).use { target ->
+                                val buffer = ByteArray(16 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val read = source.read(buffer)
+                                    if (read < 0) break
+                                    total += read
+                                    require(total <= ApkStaticAnalyzer.DEFAULT_MAX_FILE_BYTES) {
+                                        "Selected file exceeds the 512 MiB inspection limit."
+                                    }
+                                    target.write(buffer, 0, read)
+                                }
+                            }
+                        }
+                        ApkStaticAnalyzer().analyze(stagedFile!!)
+                    }
+                    apkReport = report
+                } catch (t: Exception) {
+                    apkError = t.message ?: "Unable to inspect the selected APK."
+                } finally {
+                    stagedFile?.delete()
+                    apkScanning = false
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(20.dp),
