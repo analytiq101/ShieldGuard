@@ -1,6 +1,7 @@
 package com.shieldguard.app.security
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import java.security.MessageDigest
@@ -12,6 +13,7 @@ data class InstalledApp(
     val isSystemApp: Boolean,
     val signerSha256: String?,
     val requestedPermissions: List<String>,
+    val permissionAssessments: List<PermissionAssessment>,
     val risk: AppRisk
 )
 
@@ -35,6 +37,19 @@ class InstalledAppScanner(private val context: Context) {
         return packages.mapNotNull { info ->
             val appInfo = info.applicationInfo ?: return@mapNotNull null
             val permissions = info.requestedPermissions.orEmpty().toList()
+            val permissionFlags = info.requestedPermissionsFlags
+            val assessments = permissions.mapIndexedNotNull { index, permission ->
+                val label = AppRiskAnalyzer.permissionLabel(permission)
+                    ?: return@mapIndexedNotNull null
+                val isGranted = permissionFlags?.getOrNull(index)?.let {
+                    (it and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+                }
+                PermissionAssessment(
+                    permission = permission,
+                    label = label,
+                    grantState = AppRiskAnalyzer.classifyGrantState(permission, isGranted)
+                )
+            }
             val certificates = if (Build.VERSION.SDK_INT >= 28) {
                 info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }
             } else {
@@ -49,6 +64,7 @@ class InstalledAppScanner(private val context: Context) {
                 isSystemApp = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0,
                 signerSha256 = signer,
                 requestedPermissions = permissions,
+                permissionAssessments = assessments,
                 risk = AppRiskAnalyzer.analyze(permissions)
             )
         }.sortedWith(compareByDescending<InstalledApp> { it.risk.score }.thenBy { it.label.lowercase() })

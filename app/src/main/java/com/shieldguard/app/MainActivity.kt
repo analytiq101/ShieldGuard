@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shieldguard.app.security.InstalledApp
 import com.shieldguard.app.security.InstalledAppScanner
+import com.shieldguard.app.security.PermissionGrantState
 import com.shieldguard.app.security.RiskLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -49,7 +50,7 @@ private fun ShieldGuardHome() {
         Card {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Installed-app security advisor", style = MaterialTheme.typography.titleLarge)
-                Text("Review requested permissions and signing-certificate fingerprints. Analysis stays on this device.")
+                Text("Review requested permissions, runtime grant status, and signing-certificate fingerprints. Analysis stays on this device.")
                 Text(if (BuildConfig.HYBRID_UPDATES_AVAILABLE)
                     "Hybrid build • scanning is offline; online updates are not yet implemented."
                 else "Offline build • no network permission.")
@@ -79,7 +80,7 @@ private fun ShieldGuardHome() {
         error?.let { Text("Scan error: " + it, color = MaterialTheme.colorScheme.error) }
         if (scanned) {
             Text(apps.size.toString() + " apps inspected", style = MaterialTheme.typography.titleMedium)
-            Text("Permission indicators are not proof of malicious behavior.")
+            Text("Scores are based on sensitive permissions declared in each app manifest; they are review indicators, not malware verdicts.")
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(apps, key = { it.packageName }) { app -> AppResultCard(app) }
             }
@@ -103,10 +104,22 @@ private fun AppResultCard(app: InstalledApp) {
                 Text(riskLabel + " • " + app.risk.score + "/100")
             }
             Text(app.packageName, style = MaterialTheme.typography.bodySmall)
-            Text("Version: " + app.versionName + " • " + if (app.isSystemApp) "System" else "User" + " app")
+            Text("Version: " + app.versionName + " • " + (if (app.isSystemApp) "System" else "User") + " app")
             Text("Sensitive permission indicators: " + app.risk.indicators.size)
             app.risk.indicators.take(4).forEach {
                 Text("• " + it, style = MaterialTheme.typography.bodySmall)
+            }
+            if (app.permissionAssessments.isNotEmpty()) {
+                Text("Permission status", style = MaterialTheme.typography.titleSmall)
+                app.permissionAssessments.forEach { assessment ->
+                    val status = when (assessment.grantState) {
+                        PermissionGrantState.GRANTED -> "granted"
+                        PermissionGrantState.NOT_GRANTED -> "not granted"
+                        PermissionGrantState.SPECIAL_ACCESS -> "special access — check Android settings"
+                        PermissionGrantState.UNKNOWN -> "grant status unavailable"
+                    }
+                    Text("• " + assessment.label + ": " + status, style = MaterialTheme.typography.bodySmall)
+                }
             }
             app.signerSha256?.let {
                 Text("Signer SHA-256: " + it.take(24) + "…", style = MaterialTheme.typography.labelSmall)

@@ -1,6 +1,20 @@
 package com.shieldguard.app.security
 
 enum class RiskLevel { LOW, MODERATE, HIGH }
+
+enum class PermissionGrantState {
+    GRANTED,
+    NOT_GRANTED,
+    SPECIAL_ACCESS,
+    UNKNOWN
+}
+
+data class PermissionAssessment(
+    val permission: String,
+    val label: String,
+    val grantState: PermissionGrantState
+)
+
 data class AppRisk(val level: RiskLevel, val score: Int, val indicators: List<String>)
 
 object AppRiskAnalyzer {
@@ -17,6 +31,24 @@ object AppRiskAnalyzer {
         "android.permission.REQUEST_INSTALL_PACKAGES" to "Can request installation of other apps",
         "android.permission.SYSTEM_ALERT_WINDOW" to "Can draw over other apps"
     )
+
+    // These capabilities are controlled through special app access / AppOps, not
+    // reliably represented by PackageInfo.REQUESTED_PERMISSION_GRANTED.
+    private val specialAccessPermissions = setOf(
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+    )
+
+    fun permissionLabel(permission: String): String? = sensitivePermissions[permission]
+
+    fun classifyGrantState(permission: String, isGranted: Boolean?): PermissionGrantState {
+        if (permission in specialAccessPermissions) return PermissionGrantState.SPECIAL_ACCESS
+        return when (isGranted) {
+            true -> PermissionGrantState.GRANTED
+            false -> PermissionGrantState.NOT_GRANTED
+            null -> PermissionGrantState.UNKNOWN
+        }
+    }
 
     fun analyze(requestedPermissions: Collection<String>): AppRisk {
         val matches = requestedPermissions.toSet().intersect(sensitivePermissions.keys)
