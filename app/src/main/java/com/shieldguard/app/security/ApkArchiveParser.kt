@@ -192,6 +192,25 @@ internal object ApkArchiveParser {
             val nameBytes = reader.readAt(cursor + 46, nameLength)
             val name = decodeName(nameBytes, flags)
             validateEntryName(name)
+
+            // APK entries must be ordinary files or directory markers. In Unix-origin
+            // ZIPs, external attributes carry the POSIX file type in the high 16 bits.
+            // Reject symlinks and special files so extraction semantics cannot escape
+            // the archive's ordinary path namespace.
+            val creatorHost = u16(header, 4) ushr 8
+            val externalAttributes = u32(header, 38)
+            if (creatorHost == 3 || creatorHost == 19) {
+                val unixFileType = ((externalAttributes ushr 16).toInt() and 0xf000)
+                require(unixFileType == 0 || unixFileType == 0x8000 || unixFileType == 0x4000) {
+                    "APK ZIP entry is a symbolic link or special filesystem object."
+                }
+                require((unixFileType != 0x4000) || name.endsWith("/")) {
+                    "APK directory entry is missing its trailing slash."
+                }
+                require(!name.endsWith("/") || unixFileType == 0 || unixFileType == 0x4000) {
+                    "APK ZIP entry path and Unix file type disagree."
+                }
+            }
             require(names.add(name)) { "APK contains duplicate ZIP entry names." }
             val extra = reader.readAt(cursor + 46 + nameLength, extraLength)
             require(!hasZip64Extra(extra)) { "ZIP64 extra fields are not supported." }

@@ -95,6 +95,31 @@ class ApkArchiveParserTest {
         assertRejected(mutated)
     }
 
+
+    @Test fun rejectsUnixSymbolicLinkEntries() {
+        val archive = makeApk(
+            listOf(
+                "AndroidManifest.xml" to validManifest(),
+                "assets/link" to "target".toByteArray()
+            )
+        )
+        val mutated = archive.copyOf()
+        val entryName = "assets/link".toByteArray()
+        val localName = indexOf(mutated, entryName)
+        assertTrue(localName >= 0)
+        val centralName = indexOf(mutated.copyOfRange(localName + entryName.size, mutated.size), entryName)
+        assertTrue(centralName >= 0)
+        val central = localName + entryName.size + centralName - 46
+        assertTrue(central >= 0)
+        // ZIP creator OS = Unix; external attributes encode S_IFLNK (0120000).
+        mutated[central + 5] = 3
+        val unixSymlinkAttributes = 0xA1FF0000L
+        for (i in 0..3) {
+            mutated[central + 38 + i] = (unixSymlinkAttributes ushr (8 * i)).toByte()
+        }
+        assertRejected(mutated)
+    }
+
     @Test fun detectsCorruptedSelectedEntryByCrc() {
         val archive = makeStoredApk(
             listOf("AndroidManifest.xml" to validManifest(), "classes.dex" to validDex())
