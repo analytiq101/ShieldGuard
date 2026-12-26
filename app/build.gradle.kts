@@ -2,6 +2,9 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+import org.cyclonedx.gradle.CyclonedxDirectTask
+
 android {
     namespace = "com.shieldguard.app"
     compileSdk = 37
@@ -30,6 +33,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+tasks.named<CyclonedxDirectTask>("cyclonedxDirectBom") {
+    // Generate the SBOM from the actual shipped release variants only.
+    // Full-match patterns intentionally exclude debug and test configurations.
+    includeConfigs = listOf(
+        "^offlineReleaseRuntimeClasspath$",
+        "^hybridReleaseRuntimeClasspath$"
+    )
+    failOnUnresolvedDependencies = true
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
