@@ -60,14 +60,39 @@ object UrlSafetyAnalyzer {
             return invalid(submitted, "Encoded characters in the hostname are not accepted.")
         }
         val hostPort = authority.substringAfterLast('@')
+        val rawPort: String?
         val rawHost = when {
-            hostPort.startsWith("[") -> hostPort.substringAfter("[").substringBefore("]")
-            hostPort.count { it == ':' } == 1 -> hostPort.substringBeforeLast(':')
-            hostPort.contains(':') -> return invalid(submitted, "The hostname or port is malformed.")
-            else -> hostPort
+            hostPort.startsWith("[") -> {
+                val close = hostPort.indexOf(']')
+                if (close <= 1) return invalid(submitted, "The IPv6 hostname is malformed.")
+                val suffix = hostPort.substring(close + 1)
+                if (suffix.isNotEmpty() && !suffix.startsWith(":")) {
+                    return invalid(submitted, "The hostname or port is malformed.")
+                }
+                rawPort = suffix.takeIf { it.isNotEmpty() }?.drop(1)
+                hostPort.substring(1, close)
+            }
+            hostPort.count { it == ':' } == 1 -> {
+                val split = hostPort.lastIndexOf(':')
+                rawPort = hostPort.substring(split + 1)
+                hostPort.substring(0, split)
+            }
+            hostPort.contains(':') -> return invalid(submitted, "IPv6 addresses must use brackets and the hostname or port must be valid.")
+            else -> {
+                rawPort = null
+                hostPort
+            }
         }.trimEnd('.')
+        if (rawPort != null && (rawPort.isEmpty() || !rawPort.all { it in '0'..'9' } ||
+                rawPort.toIntOrNull()?.let { it in 1..65535 } != true)
+        ) {
+            return invalid(submitted, "The port must be a number between 1 and 65535.")
+        }
         if (rawHost.isBlank() || rawHost.length > 253) {
             return invalid(submitted, "The hostname is missing or too long.")
+        }
+        if (isAmbiguousNumericHost(rawHost)) {
+            return invalid(submitted, "This numeric hostname uses an ambiguous IP-address representation and is not accepted.")
         }
 
         val isIpv6Literal = rawHost.contains(':')
@@ -87,7 +112,7 @@ object UrlSafetyAnalyzer {
             append(scheme).append("://").append(
                 if (rawHost.contains(':')) "[$asciiHost]" else asciiHost
             )
-            uri.port.takeIf { it >= 0 }?.let { append(':').append(it) }
+            rawPort?.toIntOrNull()?.let { append(':').append(it) }
             append(uri.rawPath.orEmpty().ifEmpty { "/" })
             uri.rawQuery?.let { append('?').append(it) }
             uri.rawFragment?.let { append('#').append(it) }
@@ -176,6 +201,23 @@ object UrlSafetyAnalyzer {
 
     private fun isIpAddress(host: String): Boolean =
         ipv4Pattern.matches(host) || host.contains(':')
+
+    /**
+     * Reject legacy numeric host forms (single-integer, shortened, octal-like,
+     * hexadecimal, and zero-padded dotted IPv4). Different URL stacks can
+     * interpret these differently, so they must not receive a normal domain verdict.
+     */
+    private fun isAmbiguousNumericHost(host: String): Boolean {
+        val lower = host.lowercase(Locale.ROOT)
+        if (Regex("^0x[0-9a-f]+$").matches(lower)) return true
+        if (!Regex("^[0-9.]+$").matches(host)) return false
+        if (!ipv4Pattern.matches(host)) return true
+        val octets = host.split('.')
+        return octets.any { part ->
+            val value = part.toIntOrNull()
+            value == null || value !in 0..255 || (part.length > 1 && part.startsWith('0'))
+        }
+    }
 
     private fun isLocalOrPrivateHost(host: String): Boolean {
         if (host == "localhost" || host.endsWith(".localhost") ||

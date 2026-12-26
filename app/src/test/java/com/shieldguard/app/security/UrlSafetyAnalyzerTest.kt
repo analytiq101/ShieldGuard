@@ -105,4 +105,40 @@ class UrlSafetyAnalyzerTest {
         assertTrue(result.findings.any { it.title == "Unusual web port" })
         assertTrue(result.findings.any { it.title == "Deeply nested hostname" })
     }
+    @Test fun malformedPortsAreRejectedInsteadOfDropped() {
+        listOf(
+            "https://example.com:",
+            "https://example.com:abc/",
+            "https://example.com:99999/",
+            "https://example.com:0/"
+        ).forEach { value ->
+            assertEquals(value, UrlRisk.INVALID, UrlSafetyAnalyzer.analyze(value).risk)
+        }
+    }
+
+    @Test fun bracketedIpv6PortIsValidatedAndNormalized() {
+        val valid = UrlSafetyAnalyzer.analyze("https://[2001:4860:4860::8888]:8443/")
+        assertEquals(UrlRisk.REVIEW, valid.risk)
+        assertEquals("https://[2001:4860:4860::8888]:8443/", valid.normalizedUrl)
+        assertEquals(UrlRisk.INVALID, UrlSafetyAnalyzer.analyze("https://[2001:4860::1]:bad/").risk)
+        assertEquals(UrlRisk.INVALID, UrlSafetyAnalyzer.analyze("https://2001:4860::1/").risk)
+    }
+
+    @Test fun legacyNumericIpRepresentationsAreRejected() {
+        listOf(
+            "http://2130706433/",
+            "http://127.1/",
+            "http://0177.0.0.1/",
+            "http://0x7f000001/",
+            "http://192.168.001.1/"
+        ).forEach { value ->
+            assertEquals(value, UrlRisk.INVALID, UrlSafetyAnalyzer.analyze(value).risk)
+        }
+    }
+
+    @Test fun ordinaryNumericLeadingDomainLabelRemainsValid() {
+        val result = UrlSafetyAnalyzer.analyze("https://123.example.com/")
+        assertEquals(UrlRisk.NO_LOCAL_WARNING, result.risk)
+    }
+
 }
