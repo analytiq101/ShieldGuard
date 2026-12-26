@@ -35,8 +35,8 @@ class ThreatFeedRepository(context: Context) {
         }
         check(updatesEnabled()) { "Enable optional threat-feed updates before connecting." }
         val previousBytes = readStoredEnvelope()
-        val previousSnapshot = previousBytes?.let {
-            runCatching { verifyAndParse(it, 0L) }.getOrNull()
+        val previousSnapshot = ThreatFeedStoredStatePolicy.load(previousBytes) { stored ->
+            verifyAndParse(stored, 0L)
         }
         val downloadedBytes = downloadEnvelope()
         if (previousBytes != null && previousSnapshot != null &&
