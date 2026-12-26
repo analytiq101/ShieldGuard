@@ -88,7 +88,7 @@ jobs:
           format: spdx-json
           syft-version: "v1.58.0"
           output-file: shieldguard-sbom.spdx.json
-          artifact-name: ShieldGuard-SPDX-SBOM
+          artifact-name: shieldguard-sbom.spdx.json
           dependency-snapshot: false
           upload-artifact: true
           upload-artifact-retention: 14

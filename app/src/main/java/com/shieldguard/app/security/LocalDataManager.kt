@@ -52,13 +52,26 @@ object LocalDataManager {
         if (!directory.isDirectory) return CacheClearResult(false, 0, 0L)
 
         val entries = directory.listFiles() ?: return CacheClearResult(false, 0, 0L)
+        // Validate the entire directory before deleting anything. An unexpected entry
+        // must not cause a partially completed cleanup.
+        for (entry in entries) {
+            if (!Files.isRegularFile(entry.toPath(), LinkOption.NOFOLLOW_LINKS) ||
+                Files.isSymbolicLink(entry.toPath()) ||
+                !entry.name.startsWith("inspect-") ||
+                !entry.name.endsWith(".apk")) {
+                return CacheClearResult(false, 0, 0L)
+            }
+        }
+
         var deletedFiles = 0
         var deletedBytes = 0L
         for (entry in entries) {
             // Only delete regular files created by the APK inspector. Do not follow links
             // or recursively remove unexpected directories.
             if (!Files.isRegularFile(entry.toPath(), LinkOption.NOFOLLOW_LINKS) ||
-                Files.isSymbolicLink(entry.toPath())) {
+                Files.isSymbolicLink(entry.toPath()) ||
+                !entry.name.startsWith("inspect-") ||
+                !entry.name.endsWith(".apk")) {
                 return CacheClearResult(false, deletedFiles, deletedBytes)
             }
             val size = entry.length()
