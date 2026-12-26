@@ -110,7 +110,7 @@ object UrlSafetyAnalyzer {
                 "The hostname contains Unicode or punycode. Verify every character and the actual domain before opening it."
             )
         }
-        if (ipv4Pattern.matches(asciiHost) && asciiHost.split('.').any { it.toIntOrNull() !in 0..255 }) {
+        if (ipv4Pattern.matches(asciiHost) && asciiHost.split('.').any { octet -> octet.toIntOrNull()?.let { it !in 0..255 } ?: true }) {
             return invalid(submitted, "The IPv4 address contains an octet outside the valid range.")
         }
         if (isIpAddress(asciiHost)) {
