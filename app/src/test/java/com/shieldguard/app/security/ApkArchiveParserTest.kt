@@ -132,6 +132,46 @@ class ApkArchiveParserTest {
         assertRejected(mutated)
     }
 
+
+    @Test fun rejectsOversizedCentralDirectoryExtraField() {
+        val bytes = makeStoredApk(listOf("AndroidManifest.xml" to validManifest()))
+        val central = indexOf(bytes, byteArrayOf(0x50, 0x4b, 0x01, 0x02))
+        assertTrue(central >= 0)
+        bytes.put16(central + 30, 4097)
+        assertRejected(bytes)
+    }
+
+    @Test fun rejectsOversizedLocalHeaderExtraField() {
+        val bytes = makeStoredApk(listOf("AndroidManifest.xml" to validManifest()))
+        bytes.put16(28, 4097)
+        assertRejected(bytes)
+    }
+
+    @Test fun rejectsZip64CentralDirectoryExtraField() {
+        val original = makeStoredApk(listOf("AndroidManifest.xml" to validManifest()))
+        val eocdSignature = byteArrayOf(0x50, 0x4b, 0x05, 0x06)
+        val eocd = indexOf(original, eocdSignature)
+        val central = indexOf(original, byteArrayOf(0x50, 0x4b, 0x01, 0x02))
+        assertTrue(eocd >= 0 && central >= 0)
+
+        val bytes = ByteArray(original.size + 4)
+        original.copyInto(bytes, 0, 0, eocd)
+        // ZIP64 extra-field header: ID 0x0001, data size 0.
+        bytes[eocd] = 0x01
+        bytes[eocd + 1] = 0x00
+        bytes[eocd + 2] = 0x00
+        bytes[eocd + 3] = 0x00
+        original.copyInto(bytes, eocd + 4, eocd, original.size)
+        bytes.put16(central + 30, 4)
+        val newEocd = eocd + 4
+        val oldCentralSize = (original[eocd + 12].toLong() and 0xff) or
+            ((original[eocd + 13].toLong() and 0xff) shl 8) or
+            ((original[eocd + 14].toLong() and 0xff) shl 16) or
+            ((original[eocd + 15].toLong() and 0xff) shl 24)
+        bytes.put32(newEocd + 12, oldCentralSize + 4)
+        assertRejected(bytes)
+    }
+
     private fun assertRejected(bytes: ByteArray) {
         try {
             ApkArchiveParser.inspect(ByteArrayReader(bytes))
