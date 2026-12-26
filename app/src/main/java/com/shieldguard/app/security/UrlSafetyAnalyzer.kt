@@ -34,7 +34,13 @@ object UrlSafetyAnalyzer {
             submitted.any { it.code < 0x20 || it.code == 0x7f }
         ) return invalid(submitted, "Enter a URL without control characters (maximum 4096 characters).")
 
-        val candidate = if (schemePattern.containsMatchIn(submitted)) submitted else "https://$submitted"
+        val hasExplicitWebScheme = Regex("^(?i:https?)://").containsMatchIn(submitted)
+        val explicitScheme = schemePattern.find(submitted)?.value?.dropLast(1)?.lowercase(Locale.ROOT)
+        if (!hasExplicitWebScheme && explicitScheme in setOf("javascript", "file", "content", "intent", "data")) {
+            return invalid(submitted, "Only HTTP and HTTPS web addresses can be checked.")
+        }
+        // A colon in a hostname followed by a port (example.com:8443) is not a URI scheme.
+        val candidate = if (hasExplicitWebScheme) submitted else "https://$submitted"
         val uri = try {
             URI(candidate)
         } catch (_: Exception) {
@@ -63,7 +69,10 @@ object UrlSafetyAnalyzer {
             return invalid(submitted, "The hostname is missing or too long.")
         }
 
-        val asciiHost = try {
+        val isIpv6Literal = rawHost.contains(':')
+        val asciiHost = if (isIpv6Literal) {
+            rawHost.lowercase(Locale.ROOT)
+        } else try {
             IDN.toASCII(rawHost, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT)
         } catch (_: Exception) {
             return invalid(submitted, "The hostname contains invalid internationalized characters.")
@@ -100,6 +109,9 @@ object UrlSafetyAnalyzer {
                 "Internationalized hostname",
                 "The hostname contains Unicode or punycode. Verify every character and the actual domain before opening it."
             )
+        }
+        if (ipv4Pattern.matches(asciiHost) && asciiHost.split('.').any { it.toIntOrNull() !in 0..255 }) {
+            return invalid(submitted, "The IPv4 address contains an octet outside the valid range.")
         }
         if (isIpAddress(asciiHost)) {
             findings += UrlFinding(
