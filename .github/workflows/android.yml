@@ -83,6 +83,19 @@ jobs:
             assembleOfflineDebug assembleHybridDebug \
             assembleOfflineRelease assembleHybridRelease \
             --stacktrace
+      - name: Enable KVM group permissions
+        if: github.event_name == 'pull_request'
+        run: |
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::This runner does not expose /dev/kvm; hardware-accelerated emulator tests cannot run here."
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo chmod 0666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          ls -l /dev/kvm
       - name: Exercise isolated APK parser on Android emulator
         if: github.event_name == 'pull_request'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
