@@ -3,8 +3,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-import org.cyclonedx.gradle.CyclonedxDirectTask
-
 android {
     namespace = "com.shieldguard.app"
     compileSdk = 37
@@ -34,7 +32,7 @@ android {
     }
 }
 
-tasks.named<CyclonedxDirectTask>("cyclonedxDirectBom") {
+tasks.named<org.cyclonedx.gradle.CyclonedxDirectTask>("cyclonedxDirectBom") {
     // Generate the SBOM from the actual shipped release variants only.
     // Full-match patterns intentionally exclude debug and test configurations.
     includeConfigs = listOf(
