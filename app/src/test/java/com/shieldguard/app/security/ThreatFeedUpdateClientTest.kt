@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.URL
 import java.nio.file.Files
+import java.security.GeneralSecurityException
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.util.Base64
@@ -122,6 +123,8 @@ class ThreatFeedUpdateClientTest {
             // Expected validation failure.
         } catch (_: IOException) {
             // Expected transport failure.
+        } catch (_: GeneralSecurityException) {
+            // Expected signature-verification failure.
         }
     }
 }
