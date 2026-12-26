@@ -14,6 +14,19 @@ class UrlSafetyAnalyzerTest {
         assertTrue(result.explanation.contains("does not prove"))
     }
 
+    @Test fun verifiedThreatFeedMatchRaisesHighRisk() {
+        val feed = VerifiedThreatFeed(
+            version = 2,
+            generatedAtEpochSeconds = 100,
+            expiresAtEpochSeconds = 200,
+            blockedDomains = setOf("danger.example"),
+            payloadSha256 = "test"
+        )
+        val result = UrlSafetyAnalyzer.analyze("https://login.danger.example/", feed)
+        assertEquals(UrlRisk.HIGH_RISK, result.risk)
+        assertTrue(result.findings.any { it.title == "Known malicious domain" })
+    }
+
     @Test fun missingSchemeDefaultsToHttpsForInspection() {
         val result = UrlSafetyAnalyzer.analyze("example.com")
         assertEquals("https://example.com/", result.normalizedUrl)
