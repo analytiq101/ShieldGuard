@@ -44,7 +44,6 @@ class ShieldGuardViewModel : ViewModel() {
 
     val appSnapshotMonitor: AppSnapshotMonitor get() = appSnapshotMonitorInstance
     val threatFeedRepository: ThreatFeedRepository get() = threatFeedRepositoryInstance
-    val securityEventLog: SecurityEventLog get() = securityEventLogInstance
 
     private var initialized = false
 
@@ -69,7 +68,7 @@ class ShieldGuardViewModel : ViewModel() {
         }
         viewModelScope.launch {
             eventLogStatus.value = withContext(Dispatchers.IO) {
-                runCatching { securityEventLog.read() }.fold(
+                runCatching { securityEventLogInstance.read() }.fold(
                     { "Integrity verified • ${it.size} local event(s)." },
                     { "Integrity warning • ${it.message ?: "event log unavailable"}" }
                 )
@@ -81,7 +80,7 @@ class ShieldGuardViewModel : ViewModel() {
         if (!initialized) return
         viewModelScope.launch {
             eventLogStatus.value = withContext(Dispatchers.IO) {
-                runCatching { securityEventLog.append(type) }.fold(
+                runCatching { securityEventLogInstance.append(type) }.fold(
                     { "Integrity verified • ${it.size} local event(s)." },
                     { "Integrity warning • ${it.message ?: "event log unavailable"}" }
                 )
