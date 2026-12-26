@@ -171,8 +171,9 @@ private fun ShieldGuardHome() {
                             " • target SDK: " + (manifest.targetSdk ?: "unknown"))
                         Text("Debuggable: " + manifest.debuggable +
                             " • backup allowed: " + manifest.allowBackup +
-                            " • cleartext allowed: " + manifest.cleartextTrafficAllowed +
+                            " • manifest cleartext flag set: " + manifest.cleartextTrafficFlagSet +
                             " • test-only: " + manifest.testOnly)
+                        Text("Android 7.0+ Network Security Config can override the cleartext flag; domain-specific rules are not inspected here.", style = MaterialTheme.typography.bodySmall)
                         Text("Requested permissions: " + manifest.requestedPermissions.size)
                         manifest.requestedPermissions.take(12).forEach {
                             Text("• " + it, style = MaterialTheme.typography.bodySmall)

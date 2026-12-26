@@ -22,6 +22,8 @@ class AndroidApkAnalyzerInstrumentedTest {
         assertNotNull(report.packageName)
         assertFalse(report.packageName.isNullOrBlank())
         assertTrue("Target SDK should be available.", (report.targetSdk ?: 0) > 0)
+        assertFalse("ShieldGuard opts out of cleartext traffic in its manifest.", report.cleartextTrafficFlagSet)
+        assertFalse("ShieldGuard disables Android backup in its manifest.", report.allowBackup)
         assertTrue(
             "At least one signing certificate fingerprint should be reported.",
             report.signerSha256.isNotEmpty()
