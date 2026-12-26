@@ -19,6 +19,13 @@ class UrlSafetyAnalyzerTest {
         assertEquals("https://example.com/", result.normalizedUrl)
     }
 
+    @Test fun hostnameWithPortIsNotMistakenForAScheme() {
+        val result = UrlSafetyAnalyzer.analyze("example.com:8443/path")
+        assertEquals(UrlRisk.REVIEW, result.risk)
+        assertEquals("example.com", result.host)
+        assertTrue(result.findings.any { it.title == "Unusual web port" })
+    }
+
     @Test fun plainHttpRequiresReview() {
         val result = UrlSafetyAnalyzer.analyze("http://example.com")
         assertEquals(UrlRisk.REVIEW, result.risk)
@@ -36,6 +43,16 @@ class UrlSafetyAnalyzerTest {
         val result = UrlSafetyAnalyzer.analyze("http://192.168.1.1/admin")
         assertEquals(UrlRisk.HIGH_RISK, result.risk)
         assertTrue(result.findings.any { it.title == "Local or private network destination" })
+    }
+
+    @Test fun invalidIpv4OctetsAreRejected() {
+        assertEquals(UrlRisk.INVALID, UrlSafetyAnalyzer.analyze("http://999.1.1.1").risk)
+    }
+
+    @Test fun ipv6LoopbackIsFlaggedAsAnIpDestination() {
+        val result = UrlSafetyAnalyzer.analyze("http://[::1]/")
+        assertTrue(result.risk == UrlRisk.HIGH_RISK || result.risk == UrlRisk.REVIEW)
+        assertTrue(result.findings.any { it.title == "IP-address destination" })
     }
 
     @Test fun internationalizedHostnamesAreFlaggedForHumanReview() {
