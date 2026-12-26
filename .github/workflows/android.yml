@@ -83,6 +83,16 @@ jobs:
             assembleOfflineDebug assembleHybridDebug \
             assembleOfflineRelease assembleHybridRelease \
             --stacktrace
+      - name: Exercise isolated APK parser on Android emulator
+        if: github.event_name == 'pull_request'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: gradle --no-daemon connectedOfflineDebugAndroidTest --stacktrace
       - name: Generate resolved Android runtime dependency SBOM
         run: |
           set -euo pipefail
