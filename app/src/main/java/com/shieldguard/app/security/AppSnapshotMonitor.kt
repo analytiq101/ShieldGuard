@@ -23,6 +23,64 @@ data class AppSnapshotDiff(
     val snapshotSaved: Boolean
 )
 
+/** Strict decoder: an existing but invalid baseline must never be mistaken for a first scan. */
+internal object AppSnapshotCodec {
+    const val MAX_APP_RECORDS = 10_000
+    const val MAX_PERMISSIONS_PER_APP = 512
+    const val MAX_FIELD_LENGTH = 255
+    const val MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024
+
+    fun decode(raw: String): Map<String, AppSnapshotRecord> {
+        require(raw.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES) {
+            "Stored app security snapshot exceeds the supported size limit."
+        }
+        val array = JSONArray(raw)
+        require(array.length() <= MAX_APP_RECORDS) {
+            "Stored app security snapshot exceeds the supported app count."
+        }
+        val result = LinkedHashMap<String, AppSnapshotRecord>(array.length())
+        for (index in 0 until array.length()) {
+            val item = array.getJSONObject(index)
+            val packageName = item.getString("package")
+            val versionName = item.getString("version")
+            val signer = item.optString("signer").takeIf { it.isNotBlank() }
+            require(packageName.isNotBlank() && packageName.length <= MAX_FIELD_LENGTH)
+            require(versionName.length <= MAX_FIELD_LENGTH)
+            require(signer == null || signer.matches(Regex("[0-9A-Fa-f]{64}"))) {
+                "Stored app security snapshot contains an invalid signer fingerprint."
+            }
+            val snapshot = AppSnapshotRecord(
+                packageName,
+                versionName,
+                signer,
+                item.stringSet("requested"),
+                item.stringSet("granted"),
+                item.stringSet("special")
+            )
+            require(result.put(packageName, snapshot) == null) {
+                "Stored app security snapshot contains duplicate package records."
+            }
+        }
+        return result
+    }
+
+    private fun JSONObject.stringSet(key: String): Set<String> {
+        val array = getJSONArray(key)
+        require(array.length() <= MAX_PERMISSIONS_PER_APP) {
+            "Stored app security snapshot contains too many permission entries."
+        }
+        return buildSet {
+            for (index in 0 until array.length()) {
+                val value = array.getString(index)
+                require(value.isNotBlank() && value.length <= MAX_FIELD_LENGTH) {
+                    "Stored app security snapshot contains an invalid permission entry."
+                }
+                add(value)
+            }
+        }
+    }
+}
+
 object AppSnapshotChangeDetector {
     fun compare(
         previous: Map<String, AppSnapshotRecord>?,
@@ -75,13 +133,17 @@ class AppSnapshotMonitor(context: Context) {
     )
 
     fun compareAndStore(apps: List<InstalledApp>): AppSnapshotDiff {
-        require(apps.size <= MAX_APP_RECORDS) { "Installed-app snapshot exceeds the supported app count." }
+        require(apps.size <= AppSnapshotCodec.MAX_APP_RECORDS) {
+            "Installed-app snapshot exceeds the supported app count."
+        }
         val current = apps.associate { app ->
-            require(app.packageName.isNotBlank() && app.packageName.length <= MAX_FIELD_LENGTH)
-            require(app.versionName.length <= MAX_FIELD_LENGTH)
-            require(app.requestedPermissions.size <= MAX_PERMISSIONS_PER_APP &&
-                app.grantedPermissions.size <= MAX_PERMISSIONS_PER_APP &&
-                app.activeSpecialAccessPermissions.size <= MAX_PERMISSIONS_PER_APP)
+            require(app.packageName.isNotBlank() &&
+                app.packageName.length <= AppSnapshotCodec.MAX_FIELD_LENGTH)
+            require(app.versionName.length <= AppSnapshotCodec.MAX_FIELD_LENGTH)
+            require(app.signerSha256 == null || app.signerSha256.matches(Regex("[0-9A-Fa-f]{64}")))
+            require(app.requestedPermissions.size <= AppSnapshotCodec.MAX_PERMISSIONS_PER_APP &&
+                app.grantedPermissions.size <= AppSnapshotCodec.MAX_PERMISSIONS_PER_APP &&
+                app.activeSpecialAccessPermissions.size <= AppSnapshotCodec.MAX_PERMISSIONS_PER_APP)
             app.packageName to AppSnapshotRecord(
                 app.packageName,
                 app.versionName,
@@ -98,31 +160,13 @@ class AppSnapshotMonitor(context: Context) {
 
     private fun readPrevious(): Map<String, AppSnapshotRecord>? {
         val raw = preferences.getString(KEY_SNAPSHOT, null) ?: return null
-        if (raw.length > MAX_SNAPSHOT_BYTES) return null
         return try {
-            val array = JSONArray(raw)
-            require(array.length() <= MAX_APP_RECORDS)
-            val result = LinkedHashMap<String, AppSnapshotRecord>(array.length())
-            for (index in 0 until array.length()) {
-                val item = array.getJSONObject(index)
-                val packageName = item.getString("package")
-                require(packageName.isNotBlank() && packageName.length <= MAX_FIELD_LENGTH)
-                val versionName = item.optString("version", "Unknown")
-                val signer = item.optString("signer").takeIf { it.isNotBlank() }
-                require(versionName.length <= MAX_FIELD_LENGTH && (signer == null || signer.length <= 128))
-                val snapshot = AppSnapshotRecord(
-                    packageName,
-                    versionName,
-                    signer,
-                    item.stringSet("requested"),
-                    item.stringSet("granted"),
-                    item.stringSet("special")
-                )
-                require(result.put(packageName, snapshot) == null)
-            }
-            result
-        } catch (_: Exception) {
-            null
+            AppSnapshotCodec.decode(raw)
+        } catch (error: Exception) {
+            throw IllegalStateException(
+                "Saved app security baseline is invalid. It was preserved; clear app data only if you intentionally want to reset it.",
+                error
+            )
         }
     }
 
@@ -140,19 +184,8 @@ class AppSnapshotMonitor(context: Context) {
             )
         }
         val serialized = array.toString()
-        if (serialized.toByteArray(Charsets.UTF_8).size > MAX_SNAPSHOT_BYTES) return false
+        if (serialized.toByteArray(Charsets.UTF_8).size > AppSnapshotCodec.MAX_SNAPSHOT_BYTES) return false
         return preferences.edit().putString(KEY_SNAPSHOT, serialized).commit()
-    }
-
-    private fun JSONObject.stringSet(key: String): Set<String> {
-        val array = optJSONArray(key) ?: JSONArray()
-        require(array.length() <= MAX_PERMISSIONS_PER_APP)
-        return buildSet {
-            for (index in 0 until array.length()) {
-                val value = array.optString(index)
-                if (value.isNotBlank() && value.length <= 255) add(value)
-            }
-        }
     }
 
     private fun List<String>.toJsonArray(): JSONArray = JSONArray().also { array ->
@@ -161,9 +194,5 @@ class AppSnapshotMonitor(context: Context) {
 
     private companion object {
         const val KEY_SNAPSHOT = "snapshot"
-        const val MAX_APP_RECORDS = 10_000
-        const val MAX_PERMISSIONS_PER_APP = 512
-        const val MAX_FIELD_LENGTH = 255
-        const val MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024
     }
 }
