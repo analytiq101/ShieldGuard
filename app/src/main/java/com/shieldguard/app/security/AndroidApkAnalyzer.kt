@@ -35,13 +35,13 @@ class AndroidApkAnalyzer(private val packageManager: PackageManager) {
         }
 
         return try {
-            val flags = PackageManager.GET_PERMISSIONS or
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    PackageManager.GET_SIGNING_CERTIFICATES
-                } else {
-                    @Suppress("DEPRECATION")
-                    PackageManager.GET_SIGNATURES
-                }
+            val signingFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
+            val flags = PackageManager.GET_PERMISSIONS or signingFlag
             val info = packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
                 ?: return ApkManifestReport(
                     parsed = false,
@@ -100,12 +100,7 @@ class AndroidApkAnalyzer(private val packageManager: PackageManager) {
     private fun signerCertificates(info: PackageInfo): List<ByteArray> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val signingInfo = info.signingInfo ?: return emptyList()
-            val signatures = if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners
-            } else {
-                signingInfo.signingCertificateHistory
-            }
-            return signatures?.map { it.toByteArray() }.orEmpty()
+            return signingInfo.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
         }
         return info.signatures?.map { it.toByteArray() }.orEmpty()
     }

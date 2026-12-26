@@ -192,7 +192,7 @@ private fun ShieldGuardHome() {
                         Text(manifest.error ?: "Manifest metadata unavailable.")
                     }
                 }
-                Text("Archive inspection only: Android manifest parsing, signature verification and malware verdicts are not yet implemented.", style = MaterialTheme.typography.bodySmall)
+                Text("Inspection combines archive structure with Android manifest metadata and signer fingerprints. Fingerprints identify certificates but do not establish publisher trust or provide a malware verdict.", style = MaterialTheme.typography.bodySmall)
             }
         }
         Card {
