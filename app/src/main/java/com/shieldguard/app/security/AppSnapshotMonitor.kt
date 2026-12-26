@@ -10,7 +10,9 @@ data class AppSnapshotRecord(
     val signerSha256: String?,
     val requestedPermissions: Set<String>,
     val grantedPermissions: Set<String>,
-    val activeSpecialAccess: Set<String>
+    val activeSpecialAccess: Set<String>,
+    /** Null only for baselines written before version-code tracking was introduced. */
+    val versionCode: Long? = null
 )
 
 data class AppSnapshotChange(val packageName: String, val changes: List<String>)
@@ -49,13 +51,26 @@ internal object AppSnapshotCodec {
             require(signer == null || signer.matches(Regex("[0-9A-Fa-f]{64}"))) {
                 "Stored app security snapshot contains an invalid signer fingerprint."
             }
+            val versionCode = if (item.has("versionCode")) {
+                val rawVersionCode = item.get("versionCode")
+                require(rawVersionCode is Number) {
+                    "Stored app security snapshot versionCode must be a non-negative integer."
+                }
+                rawVersionCode.toString().toLongOrNull()?.also { require(it >= 0L) }
+                    ?: throw IllegalArgumentException(
+                        "Stored app security snapshot versionCode must be a non-negative integer."
+                    )
+            } else {
+                null
+            }
             val snapshot = AppSnapshotRecord(
                 packageName,
                 versionName,
                 signer,
                 item.stringSet("requested"),
                 item.stringSet("granted"),
-                item.stringSet("special")
+                item.stringSet("special"),
+                versionCode
             )
             require(result.put(packageName, snapshot) == null) {
                 "Stored app security snapshot contains duplicate package records."
@@ -104,6 +119,10 @@ object AppSnapshotChangeDetector {
                 val reasons = mutableListOf<String>()
                 if (before.versionName != now.versionName) {
                     reasons += "App version changed (${before.versionName} → ${now.versionName})."
+                }
+                if (before.versionCode != null && now.versionCode != null &&
+                    before.versionCode != now.versionCode) {
+                    reasons += "App version code changed (${before.versionCode} → ${now.versionCode})."
                 }
                 if (before.signerSha256 != null && now.signerSha256 == null) {
                     reasons += "Current signing-certificate fingerprint is unavailable; app identity could not be verified."
@@ -161,7 +180,8 @@ class AppSnapshotMonitor(context: Context) {
                 app.signerSha256,
                 app.requestedPermissions.toSet(),
                 app.grantedPermissions.toSet(),
-                app.activeSpecialAccessPermissions.toSet()
+                app.activeSpecialAccessPermissions.toSet(),
+                app.versionCode
             )
         }
         val diff = AppSnapshotChangeDetector.compare(readPrevious(), current)

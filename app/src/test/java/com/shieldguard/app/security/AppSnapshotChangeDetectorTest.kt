@@ -12,8 +12,9 @@ class AppSnapshotChangeDetectorTest {
         signer: String? = "AA",
         requested: Set<String> = setOf("android.permission.INTERNET"),
         granted: Set<String> = emptySet(),
-        special: Set<String> = emptySet()
-    ) = AppSnapshotRecord(packageName, version, signer, requested, granted, special)
+        special: Set<String> = emptySet(),
+        versionCode: Long? = 1L
+    ) = AppSnapshotRecord(packageName, version, signer, requested, granted, special, versionCode)
 
     @Test fun firstScanEstablishesBaselineWithoutCallingEveryAppNew() {
         val result = AppSnapshotChangeDetector.compare(
@@ -96,6 +97,13 @@ class AppSnapshotChangeDetectorTest {
         )
         val result = AppSnapshotChangeDetector.compare(previous, current)
         assertTrue(result.changedApps.isEmpty())
+    }
+
+    @Test fun detectsVersionCodeChangesWhenVersionNameIsUnchanged() {
+        val previous = mapOf("com.example.app" to record(version = "1.0", versionCode = 10L))
+        val current = mapOf("com.example.app" to record(version = "1.0", versionCode = 11L))
+        val changes = AppSnapshotChangeDetector.compare(previous, current).changedApps.single().changes
+        assertTrue(changes.single().contains("App version code changed"))
     }
 
     @Test fun detectsVersionChangesWithoutCallingThemMalware() {
