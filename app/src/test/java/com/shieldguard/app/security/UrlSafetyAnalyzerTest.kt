@@ -1,0 +1,64 @@
+package com.shieldguard.app.security
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UrlSafetyAnalyzerTest {
+    @Test fun httpsDomainHasNoHeuristicWarningButIsNotDeclaredSafe() {
+        val result = UrlSafetyAnalyzer.analyze("https://example.com/path")
+        assertEquals(UrlRisk.NO_LOCAL_WARNING, result.risk)
+        assertEquals("example.com", result.host)
+        assertTrue(result.explanation.contains("does not prove"))
+    }
+
+    @Test fun missingSchemeDefaultsToHttpsForInspection() {
+        val result = UrlSafetyAnalyzer.analyze("example.com")
+        assertEquals("https://example.com/", result.normalizedUrl)
+    }
+
+    @Test fun plainHttpRequiresReview() {
+        val result = UrlSafetyAnalyzer.analyze("http://example.com")
+        assertEquals(UrlRisk.REVIEW, result.risk)
+        assertTrue(result.findings.any { it.title == "Unencrypted HTTP" })
+    }
+
+    @Test fun userInfoDisguiseIsHighRisk() {
+        val result = UrlSafetyAnalyzer.analyze("https://trusted.example@evil.example/login")
+        assertEquals(UrlRisk.HIGH_RISK, result.risk)
+        assertEquals("evil.example", result.host)
+        assertTrue(result.findings.any { it.title == "Embedded login information" })
+    }
+
+    @Test fun privateNetworkAddressesAreFlagged() {
+        val result = UrlSafetyAnalyzer.analyze("http://192.168.1.1/admin")
+        assertEquals(UrlRisk.HIGH_RISK, result.risk)
+        assertTrue(result.findings.any { it.title == "Local or private network destination" })
+    }
+
+    @Test fun internationalizedHostnamesAreFlaggedForHumanReview() {
+        val result = UrlSafetyAnalyzer.analyze("https://пример.рф")
+        assertEquals(UrlRisk.REVIEW, result.risk)
+        assertTrue(result.findings.any { it.title == "Internationalized hostname" })
+        assertTrue(result.host?.contains("xn--") == true)
+    }
+
+    @Test fun nonWebSchemesAreRejected() {
+        assertEquals(UrlRisk.INVALID, UrlSafetyAnalyzer.analyze("javascript:alert(1)").risk)
+        assertEquals(UrlRisk.INVALID, UrlSafetyAnalyzer.analyze("file:///etc/passwd").risk)
+    }
+
+    @Test fun malformedAndOversizedInputAreRejected() {
+        assertEquals(UrlRisk.INVALID, UrlSafetyAnalyzer.analyze("").risk)
+        assertEquals(UrlRisk.INVALID, UrlSafetyAnalyzer.analyze("x".repeat(4097)).risk)
+        assertEquals(UrlRisk.INVALID, UrlSafetyAnalyzer.analyze("https://").risk)
+    }
+
+    @Test fun unusualPortAndDeepSubdomainsAreReported() {
+        val result = UrlSafetyAnalyzer.analyze("https://a.b.c.d.example.com:8443/")
+        assertTrue(result.findings.any { it.title == "Unusual web port" })
+        assertTrue(result.findings.any { it.title == "Deeply nested hostname" })
+    }
+}
