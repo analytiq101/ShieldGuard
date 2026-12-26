@@ -88,8 +88,12 @@ jobs:
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
-          target: google_apis
+          target: aosp_atd
           arch: x86_64
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: gradle --no-daemon connectedOfflineDebugAndroidTest --stacktrace
@@ -136,7 +140,7 @@ jobs:
           name: shieldguard-sbom.cdx.json
           path: shieldguard-sbom.cdx.json
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
       - name: Verify offline APKs have no INTERNET permission
         shell: bash
         run: |
@@ -173,6 +177,7 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ShieldGuard-lint-diagnostics
+          retention-days: 3
           if-no-files-found: warn
           path: |
             app/build/reports/lint-results-*.html
@@ -182,6 +187,7 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ShieldGuard-0.1.0-debug-and-release-apks
+          retention-days: 7
           if-no-files-found: error
           path: |
             app/build/outputs/apk/offline/debug/*.apk
@@ -207,3 +213,33 @@ jobs:
         -L ./shieldguard-sbom.cdx.json
       upload-sarif: false
       fail-on-vuln: true
+
+  cleanup-old-artifacts:
+    name: Keep only the latest complete branch artifacts
+    needs: [build-test, osv-scan]
+    if: needs.build-test.result == 'success' && needs.osv-scan.result == 'success'
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Delete artifacts from older successful runs on this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          workflow_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/android.yml" --jq '.id')"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow_id}/runs?branch=${BRANCH}&status=success&per_page=100" --jq '.workflow_runs[].id' |
+          while read -r run_id; do
+            [ -n "${run_id}" ] || continue
+            [ "${run_id}" = "${CURRENT_RUN_ID}" ] && continue
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts?per_page=100" --jq '.artifacts[].id' |
+            while read -r artifact_id; do
+              [ -n "${artifact_id}" ] || continue
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}"
+              echo "Deleted artifact ${artifact_id} from older successful run ${run_id}"
+            done
+          done
