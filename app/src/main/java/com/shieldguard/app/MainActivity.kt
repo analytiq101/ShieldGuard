@@ -15,6 +15,9 @@ import com.shieldguard.app.security.InstalledApp
 import com.shieldguard.app.security.InstalledAppScanner
 import com.shieldguard.app.security.PermissionGrantState
 import com.shieldguard.app.security.RiskLevel
+import com.shieldguard.app.security.UrlAssessment
+import com.shieldguard.app.security.UrlRisk
+import com.shieldguard.app.security.UrlSafetyAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,6 +43,8 @@ private fun ShieldGuardHome() {
     var scanning by remember { mutableStateOf(false) }
     var scanned by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var urlInput by remember { mutableStateOf("") }
+    var urlAssessment by remember { mutableStateOf<UrlAssessment?>(null) }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(20.dp),
@@ -74,6 +79,39 @@ private fun ShieldGuardHome() {
                     enabled = !scanning,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(if (scanning) "Scanning…" else "Scan installed apps") }
+            }
+        }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Phishing and suspicious-URL check", style = MaterialTheme.typography.titleLarge)
+                Text("Inspect a link locally before opening it. No connection is made and no browsing history is collected.")
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it; urlAssessment = null },
+                    label = { Text("Website address") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = { urlAssessment = UrlSafetyAnalyzer.analyze(urlInput) },
+                    enabled = urlInput.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Check URL") }
+                urlAssessment?.let { assessment ->
+                    val heading = when (assessment.risk) {
+                        UrlRisk.NO_LOCAL_WARNING -> "No local warning found"
+                        UrlRisk.REVIEW -> "Review this address"
+                        UrlRisk.HIGH_RISK -> "High-risk pattern detected"
+                        UrlRisk.INVALID -> "Address could not be checked"
+                    }
+                    Text(heading, style = MaterialTheme.typography.titleMedium)
+                    Text(assessment.explanation)
+                    assessment.normalizedUrl?.let { Text("Normalized: " + it, style = MaterialTheme.typography.bodySmall) }
+                    assessment.findings.forEach { finding ->
+                        Text("• " + finding.title + ": " + finding.detail, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Text("This first-stage checker uses local heuristics only. Known-site reputation and signed threat feeds are not yet connected; no-warning is not a safety guarantee.", style = MaterialTheme.typography.bodySmall)
             }
         }
         if (scanning) CircularProgressIndicator()
