@@ -133,6 +133,32 @@ private fun ShieldGuardHome() {
         }
         Card {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("APK file security inspection", style = MaterialTheme.typography.titleLarge)
+                Text("Select an APK for bounded, on-device archive inspection. The temporary copy is deleted after the scan.")
+                Button(
+                    onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
+                    enabled = !apkScanning,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (apkScanning) "Inspecting APK…" else "Choose APK to inspect") }
+                apkError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                apkReport?.let { report ->
+                    Text(report.fileName, style = MaterialTheme.typography.titleMedium)
+                    Text(if (report.isReadableArchive) "Readable archive" else "Archive could not be inspected")
+                    Text("Entries: ${report.entryCount} • DEX files: ${report.dexFileCount} • Native libraries: ${report.nativeLibraryCount}")
+                    report.findings.forEach { finding ->
+                        val label = when (finding.severity) {
+                            ApkFindingSeverity.INFO -> "INFO"
+                            ApkFindingSeverity.REVIEW -> "REVIEW"
+                            ApkFindingSeverity.HIGH -> "HIGH"
+                        }
+                        Text("$label • ${finding.title}: ${finding.detail}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Text("Archive inspection only: Android manifest parsing, signature verification and malware verdicts are not yet implemented.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Phishing and suspicious-URL check", style = MaterialTheme.typography.titleLarge)
                 Text("Inspect a link locally before opening it. No connection is made and no browsing history is collected.")
                 OutlinedTextField(
