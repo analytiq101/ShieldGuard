@@ -95,6 +95,7 @@ jobs:
           heap-size: 512M
           emulator-boot-timeout: 900
           disable-animations: true
+          disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: gradle --no-daemon connectedOfflineDebugAndroidTest --stacktrace
       - name: Generate resolved Android runtime dependency SBOM
