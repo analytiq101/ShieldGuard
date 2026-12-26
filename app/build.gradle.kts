@@ -53,4 +53,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    // Android org.json stubs throw in local JVM tests; use the reference implementation only on the test runtime.
+    testImplementation("org.json:json:20261213")
 }
