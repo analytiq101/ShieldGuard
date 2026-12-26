@@ -33,7 +33,6 @@ import com.shieldguard.app.security.RiskLevel
 import com.shieldguard.app.security.PermissionGrantClassifier
 import com.shieldguard.app.security.ThreatFeedRepository
 import com.shieldguard.app.security.ThreatFeedSnapshot
-import com.shieldguard.app.security.SecurityEventLog
 import com.shieldguard.app.security.SecurityEventType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -63,7 +62,6 @@ private fun ShieldGuardHome() {
     val scope = vm.scope
     val appSnapshotMonitor = vm.appSnapshotMonitor
     val threatFeedRepository = vm.threatFeedRepository
-    val securityEventLog = vm.securityEventLog
     var apps by vm.apps
     var scanning by vm.scanning
     var scanned by vm.scanned
