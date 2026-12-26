@@ -86,8 +86,13 @@ class ApkArchiveAnalysisService : Service() {
             packageManager.getPackageArchiveInfo(path, flags)
         } ?: throw IOException("Android could not read this APK's package metadata.")
         val appInfo = info.applicationInfo ?: throw IOException("APK application metadata is missing.")
+        val packageName = info.packageName
+        val versionName = info.versionName ?: "Unknown"
+        require(packageName.isNotBlank() && packageName.length <= 512 && versionName.length <= 512) {
+            "APK package metadata exceeds the supported transfer limits."
+        }
         val permissions = info.requestedPermissions.orEmpty().distinct().sorted()
-        require(permissions.size <= 512 && permissions.all { it.length <= 512 }) {
+        require(permissions.size <= 512 && permissions.all { it.length in 1..512 }) {
             "APK declares too many or oversized permissions for safe metadata transfer."
         }
         val certificates = if (Build.VERSION.SDK_INT >= 28) {
@@ -96,7 +101,7 @@ class ApkArchiveAnalysisService : Service() {
             info.signatures?.map { it.toByteArray() }
         }.orEmpty()
         val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
-        return PackageMetadata(info.packageName, info.versionName ?: "Unknown", versionCode,
+        return PackageMetadata(packageName, versionName, versionCode,
             appInfo.minSdkVersion, appInfo.targetSdkVersion, permissions,
             SignerFingerprint.fromCertificates(certificates))
     }
