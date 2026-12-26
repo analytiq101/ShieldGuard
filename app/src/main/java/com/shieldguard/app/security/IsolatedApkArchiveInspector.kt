@@ -80,7 +80,6 @@ internal object IsolatedApkArchiveInspector {
                                 )
                             )
                         )
-                    )
                 } else {
                     failure.set(data.getString(ApkArchiveAnalysisService.KEY_ERROR) ?: "APK archive preflight failed.")
                 }
