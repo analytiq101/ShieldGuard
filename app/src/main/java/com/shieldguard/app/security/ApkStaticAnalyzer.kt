@@ -59,7 +59,7 @@ class ApkStaticAnalyzer(
                     val name = entry.name
                     if (!names.add(name)) suspiciousExecutableCount++
                     if (name == "AndroidManifest.xml") manifest = true
-                    if (name.matches(Regex("classes(\\\\d+)?\\\\.dex"))) dexCount++
+                    if (name.matches(Regex("classes(\\d+)?\\.dex"))) dexCount++
                     if (name.startsWith("lib/") && name.endsWith(".so")) nativeCount++
                     if (name.endsWith(".sh", true) || name.endsWith(".elf", true) ||
                         name.endsWith(".bin", true) || name.endsWith(".jar", true)
