@@ -69,6 +69,17 @@ class ApkArchiveParserTest {
         assertRejected(archive.copyOf(archive.size - 10))
     }
 
+    @Test fun rejectsUnrecognizedDataBetweenCentralDirectoryAndEndRecord() {
+        val archive = makeApk(listOf("AndroidManifest.xml" to validManifest()))
+        val endRecord = indexOf(archive, byteArrayOf(0x50, 0x4b, 0x05, 0x06))
+        assertTrue(endRecord >= 0)
+        val withGap = ByteArray(archive.size + 4)
+        archive.copyInto(withGap, 0, 0, endRecord)
+        byteArrayOf(1, 2, 3, 4).copyInto(withGap, endRecord)
+        archive.copyInto(withGap, endRecord + 4, endRecord, archive.size)
+        assertRejected(withGap)
+    }
+
     @Test fun rejectsPatchedDataZipFlag() {
         val archive = makeApk(listOf("AndroidManifest.xml" to validManifest()))
         val mutated = archive.copyOf()

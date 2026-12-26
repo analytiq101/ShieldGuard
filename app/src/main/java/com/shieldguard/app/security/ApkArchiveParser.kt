@@ -142,8 +142,8 @@ internal object ApkArchiveParser {
         require(centralSize in 1..MAX_CENTRAL_DIRECTORY_BYTES.toLong()) {
             "APK central directory exceeds the supported size."
         }
-        require(centralOffset >= 0L && centralOffset + centralSize <= eocdOffset) {
-            "APK central directory points outside the archive."
+        require(centralOffset >= 0L && centralOffset + centralSize == eocdOffset) {
+            "APK central directory must end exactly at the ZIP end-of-directory record."
         }
 
         val result = ArrayList<Entry>(totalEntries)
