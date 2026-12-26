@@ -1,0 +1,112 @@
+package com.shieldguard.app.security
+
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import java.io.File
+import java.security.MessageDigest
+
+data class ApkManifestReport(
+    val parsed: Boolean,
+    val packageName: String? = null,
+    val versionName: String? = null,
+    val targetSdk: Int? = null,
+    val minSdk: Int? = null,
+    val debuggable: Boolean = false,
+    val allowBackup: Boolean = false,
+    val cleartextTrafficAllowed: Boolean = false,
+    val testOnly: Boolean = false,
+    val requestedPermissions: List<String> = emptyList(),
+    val signerSha256: List<String> = emptyList(),
+    val findings: List<String> = emptyList(),
+    val error: String? = null
+)
+
+/**
+ * Uses Android's package parser against a staged APK. It never installs or executes
+ * the package. A successful parse is metadata inspection, not a malware verdict.
+ */
+class AndroidApkAnalyzer(private val packageManager: PackageManager) {
+
+    fun analyze(apk: File): ApkManifestReport {
+        if (!apk.isFile || !apk.canRead() || apk.length() <= 0L) {
+            return ApkManifestReport(parsed = false, error = "APK file is missing or unreadable.")
+        }
+
+        return try {
+            val flags = PackageManager.GET_PERMISSIONS or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                } else {
+                    @Suppress("DEPRECATION")
+                    PackageManager.GET_SIGNATURES
+                }
+            val info = packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
+                ?: return ApkManifestReport(
+                    parsed = false,
+                    error = "Android could not parse this APK manifest."
+                )
+            buildReport(info)
+        } catch (_: Exception) {
+            ApkManifestReport(parsed = false, error = "Android package metadata inspection failed.")
+        }
+    }
+
+    private fun buildReport(info: PackageInfo): ApkManifestReport {
+        val app = info.applicationInfo
+            ?: return ApkManifestReport(parsed = false, error = "APK has no application metadata.")
+        val debuggable = app.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val allowBackup = app.flags and ApplicationInfo.FLAG_ALLOW_BACKUP != 0
+        val testOnly = app.flags and ApplicationInfo.FLAG_TEST_ONLY != 0
+        val cleartextAllowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            app.usesCleartextTraffic
+        } else {
+            false
+        }
+        val permissions = info.requestedPermissions?.toList().orEmpty().distinct().sorted()
+        val signers = signerCertificates(info).map { signature ->
+            MessageDigest.getInstance("SHA-256").digest(signature).joinToString("") {
+                "%02X".format(it)
+            }
+        }.distinct().sorted()
+
+        val findings = buildList {
+            if (debuggable) add("Package is marked debuggable.")
+            if (allowBackup) add("Application allows Android backup; review whether sensitive data is protected.")
+            if (cleartextAllowed) add("Application manifest permits cleartext network traffic.")
+            if (testOnly) add("Package is marked testOnly and is not a normal production release.")
+            if (signers.isEmpty()) add("No signing certificate metadata was exposed by Android.")
+            if (permissions.isEmpty()) add("No requested permissions were reported by Android.")
+        }
+
+        return ApkManifestReport(
+            parsed = true,
+            packageName = info.packageName,
+            versionName = info.versionName,
+            targetSdk = app.targetSdkVersion,
+            minSdk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) app.minSdkVersion else null,
+            debuggable = debuggable,
+            allowBackup = allowBackup,
+            cleartextTrafficAllowed = cleartextAllowed,
+            testOnly = testOnly,
+            requestedPermissions = permissions,
+            signerSha256 = signers,
+            findings = findings
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signerCertificates(info: PackageInfo): List<ByteArray> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return emptyList()
+            val signatures = if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+            return signatures?.map { it.toByteArray() }.orEmpty()
+        }
+        return info.signatures?.map { it.toByteArray() }.orEmpty()
+    }
+}

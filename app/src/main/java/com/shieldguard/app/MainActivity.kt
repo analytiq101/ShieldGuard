@@ -21,6 +21,8 @@ import com.shieldguard.app.security.InstalledAppScanner
 import com.shieldguard.app.security.ApkStaticAnalyzer
 import com.shieldguard.app.security.ApkStaticReport
 import com.shieldguard.app.security.ApkFindingSeverity
+import com.shieldguard.app.security.AndroidApkAnalyzer
+import com.shieldguard.app.security.ApkManifestReport
 import com.shieldguard.app.security.PermissionGrantState
 import com.shieldguard.app.security.RiskLevel
 import com.shieldguard.app.security.UrlAssessment
@@ -54,6 +56,7 @@ private fun ShieldGuardHome() {
     var urlInput by remember { mutableStateOf("") }
     var urlAssessment by remember { mutableStateOf<UrlAssessment?>(null) }
     var apkReport by remember { mutableStateOf<ApkStaticReport?>(null) }
+    var apkManifestReport by remember { mutableStateOf<ApkManifestReport?>(null) }
     var apkScanning by remember { mutableStateOf(false) }
     var apkError by remember { mutableStateOf<String?>(null) }
     val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -61,10 +64,11 @@ private fun ShieldGuardHome() {
             apkScanning = true
             apkError = null
             apkReport = null
+            apkManifestReport = null
             scope.launch {
                 var stagedFile: File? = null
                 try {
-                    val report = withContext(Dispatchers.IO) {
+                    val inspection = withContext(Dispatchers.IO) {
                         val input = context.contentResolver.openInputStream(uri)
                             ?: error("Unable to read the selected file.")
                         stagedFile = File.createTempFile("shieldguard-apk-", ".apk", context.cacheDir)
@@ -83,9 +87,12 @@ private fun ShieldGuardHome() {
                                 }
                             }
                         }
-                        ApkStaticAnalyzer().analyze(stagedFile!!)
+                        val archive = ApkStaticAnalyzer().analyze(stagedFile!!)
+                        val manifest = AndroidApkAnalyzer(context.packageManager).analyze(stagedFile!!)
+                        archive to manifest
                     }
-                    apkReport = report
+                    apkReport = inspection.first
+                    apkManifestReport = inspection.second
                 } catch (t: Exception) {
                     apkError = t.message ?: "Unable to inspect the selected APK."
                 } finally {
@@ -152,6 +159,37 @@ private fun ShieldGuardHome() {
                             ApkFindingSeverity.HIGH -> "HIGH"
                         }
                         Text("$label • ${finding.title}: ${finding.detail}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                apkManifestReport?.let { manifest ->
+                    Divider()
+                    Text("Android manifest and signer analysis", style = MaterialTheme.typography.titleMedium)
+                    if (manifest.parsed) {
+                        Text("Package: " + (manifest.packageName ?: "unknown"))
+                        Text("Version: " + (manifest.versionName ?: "not declared") +
+                            " • min SDK: " + (manifest.minSdk ?: "unknown") +
+                            " • target SDK: " + (manifest.targetSdk ?: "unknown"))
+                        Text("Debuggable: " + manifest.debuggable +
+                            " • backup allowed: " + manifest.allowBackup +
+                            " • cleartext allowed: " + manifest.cleartextTrafficAllowed +
+                            " • test-only: " + manifest.testOnly)
+                        Text("Requested permissions: " + manifest.requestedPermissions.size)
+                        manifest.requestedPermissions.take(12).forEach {
+                            Text("• " + it, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (manifest.requestedPermissions.size > 12) {
+                            Text("…and " + (manifest.requestedPermissions.size - 12) + " more")
+                        }
+                        manifest.signerSha256.forEachIndexed { index, fingerprint ->
+                            Text("Signer " + (index + 1) + " SHA-256: " + fingerprint,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        manifest.findings.forEach {
+                            Text("• " + it, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                    } else {
+                        Text(manifest.error ?: "Manifest metadata unavailable.")
                     }
                 }
                 Text("Archive inspection only: Android manifest parsing, signature verification and malware verdicts are not yet implemented.", style = MaterialTheme.typography.bodySmall)
