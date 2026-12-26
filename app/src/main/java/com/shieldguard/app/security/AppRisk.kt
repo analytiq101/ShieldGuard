@@ -50,8 +50,29 @@ object AppRiskAnalyzer {
         }
     }
 
-    fun analyze(requestedPermissions: Collection<String>): AppRisk {
-        val matches = requestedPermissions.toSet().intersect(sensitivePermissions.keys)
+    /**
+     * Scores declared permissions without grant metadata. Kept for callers that
+     * only have a manifest-level permission list; this is intentionally conservative.
+     */
+    fun analyze(requestedPermissions: Collection<String>): AppRisk =
+        analyzeMatches(requestedPermissions.toSet().intersect(sensitivePermissions.keys))
+
+    /**
+     * Scores capabilities that may currently be active. Denied runtime permissions
+     * are excluded; special access is retained because PackageInfo grant flags do
+     * not reliably report its AppOps state. Unknown states are included
+     * conservatively rather than silently treating them as denied.
+     */
+    fun analyzeAssessments(assessments: Collection<PermissionAssessment>): AppRisk {
+        val potentiallyActive = assessments.asSequence()
+            .filter { it.grantState != PermissionGrantState.NOT_GRANTED }
+            .map { it.permission }
+            .filter { it in sensitivePermissions }
+            .toSet()
+        return analyzeMatches(potentiallyActive)
+    }
+
+    private fun analyzeMatches(matches: Set<String>): AppRisk {
         val indicators = matches.mapNotNull(sensitivePermissions::get).toMutableList()
         val hasSms = matches.any { it in setOf(
             "android.permission.READ_SMS",

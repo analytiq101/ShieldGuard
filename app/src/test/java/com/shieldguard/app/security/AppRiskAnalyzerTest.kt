@@ -74,4 +74,46 @@ class AppRiskAnalyzerTest {
             AppRiskAnalyzer.classifyGrantState("android.permission.REQUEST_INSTALL_PACKAGES", false)
         )
     }
+
+    @Test fun deniedRuntimePermissionDoesNotIncreaseActiveRiskScore() {
+        val result = AppRiskAnalyzer.analyzeAssessments(listOf(
+            PermissionAssessment(
+                "android.permission.CAMERA", "Can access the camera",
+                PermissionGrantState.NOT_GRANTED
+            )
+        ))
+        assertEquals(0, result.score)
+        assertTrue(result.indicators.isEmpty())
+    }
+
+    @Test fun grantedRuntimePermissionContributesToActiveRiskScore() {
+        val result = AppRiskAnalyzer.analyzeAssessments(listOf(
+            PermissionAssessment(
+                "android.permission.CAMERA", "Can access the camera",
+                PermissionGrantState.GRANTED
+            )
+        ))
+        assertEquals(8, result.score)
+        assertEquals(1, result.indicators.size)
+    }
+
+    @Test fun unknownGrantStateIsIncludedConservatively() {
+        val result = AppRiskAnalyzer.analyzeAssessments(listOf(
+            PermissionAssessment(
+                "android.permission.RECORD_AUDIO", "Can record audio",
+                PermissionGrantState.UNKNOWN
+            )
+        ))
+        assertEquals(8, result.score)
+    }
+
+    @Test fun specialAccessRemainsFlaggedWithoutReliableGrantMetadata() {
+        val result = AppRiskAnalyzer.analyzeAssessments(listOf(
+            PermissionAssessment(
+                "android.permission.SYSTEM_ALERT_WINDOW", "Can draw over other apps",
+                PermissionGrantState.SPECIAL_ACCESS
+            )
+        ))
+        assertEquals(8, result.score)
+    }
 }

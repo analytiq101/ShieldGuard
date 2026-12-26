@@ -65,7 +65,7 @@ class InstalledAppScanner(private val context: Context) {
                 signerSha256 = signer,
                 requestedPermissions = permissions,
                 permissionAssessments = assessments,
-                risk = AppRiskAnalyzer.analyze(permissions)
+                risk = AppRiskAnalyzer.analyzeAssessments(assessments)
             )
         }.sortedWith(compareByDescending<InstalledApp> { it.risk.score }.thenBy { it.label.lowercase() })
     }
