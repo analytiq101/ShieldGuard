@@ -27,6 +27,8 @@ import com.shieldguard.app.security.ApkStaticReport
 import com.shieldguard.app.security.ApkFindingSeverity
 import com.shieldguard.app.security.AndroidApkAnalyzer
 import com.shieldguard.app.security.ApkManifestReport
+import com.shieldguard.app.security.ApkSignatureAnalyzer
+import com.shieldguard.app.security.ApkSignatureReport
 import com.shieldguard.app.security.PermissionGrantState
 import com.shieldguard.app.security.RiskLevel
 import com.shieldguard.app.security.UrlAssessment
@@ -90,6 +92,7 @@ private fun ShieldGuardHome() {
     var urlAssessment by remember { mutableStateOf<UrlAssessment?>(null) }
     var apkReport by remember { mutableStateOf<ApkStaticReport?>(null) }
     var apkManifestReport by remember { mutableStateOf<ApkManifestReport?>(null) }
+    var apkSignatureReport by remember { mutableStateOf<ApkSignatureReport?>(null) }
     var apkScanning by remember { mutableStateOf(false) }
     var apkError by remember { mutableStateOf<String?>(null) }
 
@@ -120,6 +123,7 @@ private fun ShieldGuardHome() {
             apkError = null
             apkReport = null
             apkManifestReport = null
+            apkSignatureReport = null
             scope.launch {
                 var stagedFile: File? = null
                 try {
@@ -144,10 +148,12 @@ private fun ShieldGuardHome() {
                         }
                         val archive = ApkStaticAnalyzer().analyze(stagedFile!!)
                         val manifest = AndroidApkAnalyzer(context.packageManager).analyze(stagedFile!!)
-                        archive to manifest
+                        val signature = ApkSignatureAnalyzer().analyze(stagedFile!!)
+                        Triple(archive, manifest, signature)
                     }
                     apkReport = inspection.first
                     apkManifestReport = inspection.second
+                    apkSignatureReport = inspection.third
                 } catch (t: Exception) {
                     apkError = t.message ?: "Unable to inspect the selected APK."
                 } finally {
@@ -248,7 +254,25 @@ private fun ShieldGuardHome() {
                         Text(manifest.error ?: "Manifest metadata unavailable.")
                     }
                 }
-                Text("Inspection combines archive structure with Android manifest metadata and signer fingerprints. Fingerprints identify certificates but do not establish publisher trust or provide a malware verdict.", style = MaterialTheme.typography.bodySmall)
+                apkSignatureReport?.let { signature ->
+                    Divider()
+                    Text("Cryptographic APK signature verification", style = MaterialTheme.typography.titleMedium)
+                    Text(if (signature.verified) "Signature verification passed" else "Signature verification failed or unavailable",
+                        color = if (signature.verified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    if (signature.verified) {
+                        Text("Verified schemes: " + signature.verifiedSchemes.joinToString(", "))
+                        signature.signerSha256.forEachIndexed { index, fingerprint ->
+                            Text("Verified signer " + (index + 1) + " SHA-256: " + fingerprint,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    signature.errors.take(8).forEach { Text("Error: " + it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    signature.warnings.take(8).forEach { Text("Warning: " + it, style = MaterialTheme.typography.bodySmall) }
+                    signature.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    Text("This verifies APK signing integrity, not whether the signer is trustworthy or the app is malware-free.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Inspection combines archive structure, Android manifest metadata, signer fingerprints, and cryptographic signature verification. A valid signature proves integrity under its signing key, not publisher identity or safety.", style = MaterialTheme.typography.bodySmall)
             }
         }
         Card {
