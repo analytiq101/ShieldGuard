@@ -1,0 +1,137 @@
+package com.shieldguard.app.security
+
+import java.io.File
+import java.util.zip.ZipFile
+
+enum class ApkFindingSeverity { INFO, REVIEW, HIGH }
+
+data class ApkFinding(val severity: ApkFindingSeverity, val title: String, val detail: String)
+
+data class ApkStaticReport(
+    val fileName: String,
+    val fileSizeBytes: Long,
+    val isReadableArchive: Boolean,
+    val packageManifestPresent: Boolean,
+    val dexFileCount: Int,
+    val nativeLibraryCount: Int,
+    val entryCount: Int,
+    val findings: List<ApkFinding>,
+    val error: String? = null
+) {
+    val reviewRequired: Boolean get() = findings.any {
+        it.severity == ApkFindingSeverity.REVIEW || it.severity == ApkFindingSeverity.HIGH
+    }
+}
+
+/**
+ * Bounded APK container inspection. Never extracts archive entries or executes code.
+ * This intentionally does not parse Android binary XML and cannot make a malware verdict.
+ */
+class ApkStaticAnalyzer(
+    private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES,
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    private val maxEntryBytes: Long = DEFAULT_MAX_ENTRY_BYTES
+) {
+    fun analyze(file: File): ApkStaticReport {
+        val size = runCatching { file.length() }.getOrDefault(-1L)
+        if (!file.isFile || !file.canRead()) return failed(file, size, "The selected file is not readable.")
+        if (size <= 0L || size > maxFileBytes) {
+            return failed(file, size, "APK size is empty or exceeds the configured inspection limit.")
+        }
+
+        return try {
+            ZipFile(file).use { zip ->
+                val entries = zip.entries()
+                var count = 0
+                var manifest = false
+                var dexCount = 0
+                var nativeCount = 0
+                var suspiciousExecutableCount = 0
+                var oversizedEntries = 0
+                var extremeCompression = 0
+                val names = HashSet<String>()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    count++
+                    if (count > maxEntries) {
+                        return failed(file, size, "Archive contains too many entries; inspection stopped safely.")
+                    }
+                    val name = entry.name
+                    if (!names.add(name)) suspiciousExecutableCount++
+                    if (name == "AndroidManifest.xml") manifest = true
+                    if (name.matches(Regex("classes(\\\\d+)?\\\\.dex"))) dexCount++
+                    if (name.startsWith("lib/") && name.endsWith(".so")) nativeCount++
+                    if (name.endsWith(".sh", true) || name.endsWith(".elf", true) ||
+                        name.endsWith(".bin", true) || name.endsWith(".jar", true)
+                    ) suspiciousExecutableCount++
+                    if (entry.size > maxEntryBytes) oversizedEntries++
+                    if (entry.size > 0 && entry.compressedSize == 0L) extremeCompression++
+                    if (entry.size > 1_048_576L && entry.compressedSize > 0L &&
+                        entry.size / entry.compressedSize.coerceAtLeast(1L) > 200L
+                    ) extremeCompression++
+                }
+
+                val findings = mutableListOf<ApkFinding>()
+                if (!manifest) findings += ApkFinding(
+                    ApkFindingSeverity.HIGH, "Android manifest missing",
+                    "A normal APK must contain AndroidManifest.xml. This file may not be a valid APK."
+                )
+                if (dexCount == 0) findings += ApkFinding(
+                    ApkFindingSeverity.REVIEW, "No DEX bytecode found",
+                    "No classes*.dex entry was found. This can be legitimate for some split or resource-only packages."
+                )
+                if (oversizedEntries > 0) findings += ApkFinding(
+                    ApkFindingSeverity.HIGH, "Oversized archive entries",
+                    "$oversizedEntries archive entries exceed the per-entry inspection limit."
+                )
+                if (extremeCompression > 0) findings += ApkFinding(
+                    ApkFindingSeverity.HIGH, "Suspicious compression characteristics",
+                    "$extremeCompression entries have extreme compression characteristics and should be inspected cautiously."
+                )
+                if (suspiciousExecutableCount > 0) findings += ApkFinding(
+                    ApkFindingSeverity.REVIEW, "Unusual or duplicate archive entries",
+                    "$suspiciousExecutableCount entries have duplicate names or executable-like extensions."
+                )
+                if (nativeCount > 0) findings += ApkFinding(
+                    ApkFindingSeverity.INFO, "Native libraries present",
+                    "$nativeCount native library entries were found. Native code is common but deserves additional scrutiny."
+                )
+                if (findings.isEmpty()) findings += ApkFinding(
+                    ApkFindingSeverity.INFO, "Basic archive structure looks plausible",
+                    "Only container structure was checked. This is not a malware scan or a certificate/signature verification."
+                )
+
+                ApkStaticReport(
+                    fileName = file.name,
+                    fileSizeBytes = size,
+                    isReadableArchive = true,
+                    packageManifestPresent = manifest,
+                    dexFileCount = dexCount,
+                    nativeLibraryCount = nativeCount,
+                    entryCount = count,
+                    findings = findings
+                )
+            }
+        } catch (_: Exception) {
+            failed(file, size, "The file is not a readable ZIP-based APK or is malformed.")
+        }
+    }
+
+    private fun failed(file: File, size: Long, message: String) = ApkStaticReport(
+        fileName = file.name,
+        fileSizeBytes = size,
+        isReadableArchive = false,
+        packageManifestPresent = false,
+        dexFileCount = 0,
+        nativeLibraryCount = 0,
+        entryCount = 0,
+        findings = listOf(ApkFinding(ApkFindingSeverity.HIGH, "APK inspection failed", message)),
+        error = message
+    )
+
+    companion object {
+        const val DEFAULT_MAX_FILE_BYTES = 512L * 1024L * 1024L
+        const val DEFAULT_MAX_ENTRIES = 20_000
+        const val DEFAULT_MAX_ENTRY_BYTES = 128L * 1024L * 1024L
+    }
+}
