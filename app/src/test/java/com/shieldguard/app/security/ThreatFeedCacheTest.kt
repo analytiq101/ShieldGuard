@@ -44,7 +44,7 @@ class ThreatFeedCacheTest {
             val (payload, signature) = signedPayload()
             val saved = cache.save(payload, signature, keyPair.public, 7, now)
             assertEquals(8L, saved.version)
-            val loaded = cache.load(keyPair.public, 7, now)
+            val loaded = cache.load(keyPair.public, 8, now)
             assertEquals(8L, loaded?.version)
             assertTrue(loaded?.matchesHost("login.phish.example") == true)
         } finally {
@@ -63,14 +63,14 @@ class ThreatFeedCacheTest {
             bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
             cacheFile.writeBytes(bytes)
             try {
-                cache.load(keyPair.public, 7, now)
+                cache.load(keyPair.public, 8, now)
                 throw AssertionError("Tampered cache must be rejected.")
             } catch (_: IllegalArgumentException) {
                 // Expected signature rejection.
             }
             cache.save(payload, signature, keyPair.public, 7, now)
             try {
-                cache.load(keyPair.public, 8, now)
+                cache.load(keyPair.public, 9, now)
                 throw AssertionError("Rolled-back cache must be rejected.")
             } catch (_: IllegalArgumentException) {
                 // Expected version rejection.

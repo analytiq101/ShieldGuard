@@ -81,8 +81,9 @@ class ThreatFeedCache(private val cacheFile: File) {
     }
 
     /**
-     * Returns null when no cache exists. Invalid, expired, tampered, or rolled-back
-     * cache contents are rejected by the verifier rather than treated as trusted.
+     * Returns null when no cache exists. The supplied version is the exact
+     * authenticated high-water mark, not a minimum for a newly downloaded feed.
+     * Invalid, expired, tampered, or stale cache contents are rejected.
      */
     fun load(
         pinnedPublicKey: PublicKey,
@@ -115,13 +116,20 @@ class ThreatFeedCache(private val cacheFile: File) {
             input.readFully(signatureBytes)
             require(input.read() == -1) { "Threat-feed cache has trailing data." }
             val signature = signatureBytes.toString(Charsets.US_ASCII)
-            return ThreatFeedVerifier.verify(
+            require(minimumAcceptedVersion >= 1L) {
+                "No accepted threat-feed version is recorded."
+            }
+            val verified = ThreatFeedVerifier.verify(
                 payload,
                 signature,
                 pinnedPublicKey.encoded,
-                minimumAcceptedVersion,
+                minimumAcceptedVersion - 1L,
                 nowEpochSeconds
             )
+            require(verified.version == minimumAcceptedVersion) {
+                "Cached threat-feed version does not match the authenticated high-water mark."
+            }
+            return verified
         }
     }
 

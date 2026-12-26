@@ -4,6 +4,10 @@ import android.os.Bundle
 import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
+import java.security.KeyFactory
+import java.security.PublicKey
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +32,10 @@ import com.shieldguard.app.security.RiskLevel
 import com.shieldguard.app.security.UrlAssessment
 import com.shieldguard.app.security.UrlRisk
 import com.shieldguard.app.security.UrlSafetyAnalyzer
+import com.shieldguard.app.security.ThreatFeedCache
+import com.shieldguard.app.security.ThreatFeedRepository
+import com.shieldguard.app.security.ThreatFeedVersionStore
+import com.shieldguard.app.security.VerifiedThreatFeed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +57,31 @@ class MainActivity : ComponentActivity() {
 private fun ShieldGuardHome() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val feedPublicKey: PublicKey? = remember {
+        if (BuildConfig.THREAT_FEED_PUBLIC_KEY_BASE64.isBlank()) null
+        else runCatching {
+            val encoded = Base64.getDecoder().decode(BuildConfig.THREAT_FEED_PUBLIC_KEY_BASE64)
+            KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(encoded))
+        }.getOrNull()
+    }
+    val feedConfigurationError = remember {
+        when {
+            !BuildConfig.HYBRID_UPDATES_AVAILABLE -> "Offline build: threat-feed networking is disabled."
+            BuildConfig.THREAT_FEED_URL.isBlank() -> "No release-controlled threat-feed URL is configured."
+            BuildConfig.THREAT_FEED_PUBLIC_KEY_BASE64.isBlank() -> "No release-pinned threat-feed public key is configured."
+            feedPublicKey == null -> "The configured threat-feed public key is invalid."
+            else -> null
+        }
+    }
+    val feedRepository = remember(context) {
+        ThreatFeedRepository(
+            ThreatFeedCache(File(context.filesDir, "security/threat-feed.cache")),
+            ThreatFeedVersionStore(context)
+        )
+    }
+    var activeThreatFeed by remember { mutableStateOf<VerifiedThreatFeed?>(null) }
+    var feedStatus by remember { mutableStateOf("Checking signed threat-feed cache…") }
+    var feedUpdating by remember { mutableStateOf(false) }
     var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
     var scanned by remember { mutableStateOf(false) }
@@ -59,6 +92,28 @@ private fun ShieldGuardHome() {
     var apkManifestReport by remember { mutableStateOf<ApkManifestReport?>(null) }
     var apkScanning by remember { mutableStateOf(false) }
     var apkError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(feedPublicKey, feedConfigurationError) {
+        if (feedConfigurationError != null || feedPublicKey == null) {
+            feedStatus = feedConfigurationError ?: "Threat-feed configuration unavailable."
+        } else {
+            try {
+                val cached = withContext(Dispatchers.IO) {
+                    feedRepository.load(feedPublicKey, System.currentTimeMillis() / 1000L)
+                }
+                activeThreatFeed = cached
+                feedStatus = if (cached == null) {
+                    "No verified feed is cached yet. Update to download the release-signed feed."
+                } else {
+                    "Verified feed v${cached.version} loaded • ${cached.blockedDomains.size} domains."
+                }
+            } catch (t: Exception) {
+                activeThreatFeed = null
+                feedStatus = "Cached feed rejected: " + (t.message ?: "verification failed")
+            }
+        }
+    }
+
     val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null && !apkScanning) {
             apkScanning = true
@@ -114,7 +169,7 @@ private fun ShieldGuardHome() {
                 Text("Installed-app security advisor", style = MaterialTheme.typography.titleLarge)
                 Text("Review requested permissions, runtime grant status, and signing-certificate fingerprints. Analysis stays on this device.")
                 Text(if (BuildConfig.HYBRID_UPDATES_AVAILABLE)
-                    "Hybrid build • scanning is offline; online updates are not yet implemented."
+                    "Hybrid build • scanning is on-device; signed-feed updates require release-pinned feed configuration."
                 else "Offline build • no network permission.")
                 Button(
                     onClick = {
@@ -208,7 +263,12 @@ private fun ShieldGuardHome() {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
-                    onClick = { urlAssessment = UrlSafetyAnalyzer.analyze(urlInput) },
+                    onClick = {
+                        val unexpiredFeed = activeThreatFeed?.takeIf {
+                            it.expiresAtEpochSeconds > System.currentTimeMillis() / 1000L
+                        }
+                        urlAssessment = UrlSafetyAnalyzer.analyze(urlInput, unexpiredFeed)
+                    },
                     enabled = urlInput.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Check URL") }
@@ -226,7 +286,54 @@ private fun ShieldGuardHome() {
                         Text("• " + finding.title + ": " + finding.detail, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                Text("This first-stage checker uses local heuristics only. Known-site reputation and signed threat feeds are not yet connected; no-warning is not a safety guarantee.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (activeThreatFeed == null)
+                        "No verified reputation feed is active. No-warning is not a safety guarantee."
+                    else
+                        "URL checks also compare the hostname with the currently verified signed threat feed. No-warning is not a safety guarantee.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Signed threat intelligence", style = MaterialTheme.typography.titleLarge)
+                Text(feedStatus, style = MaterialTheme.typography.bodySmall)
+                activeThreatFeed?.let { feed ->
+                    Text("Active feed: v${feed.version} • ${feed.blockedDomains.size} domains")
+                    Text("Expires: ${feed.expiresAtEpochSeconds} (UTC epoch seconds)", style = MaterialTheme.typography.bodySmall)
+                }
+                Button(
+                    onClick = {
+                        val key = feedPublicKey
+                        if (key != null && !feedUpdating && BuildConfig.THREAT_FEED_URL.isNotBlank()) {
+                            feedUpdating = true
+                            scope.launch {
+                                try {
+                                    val updated = withContext(Dispatchers.IO) {
+                                        feedRepository.update(
+                                            BuildConfig.THREAT_FEED_URL,
+                                            key,
+                                            System.currentTimeMillis() / 1000L
+                                        )
+                                    }
+                                    activeThreatFeed = updated
+                                    feedStatus = "Verified and activated feed v${updated.version} • ${updated.blockedDomains.size} domains."
+                                } catch (t: Exception) {
+                                    feedStatus = "Update did not complete; the new feed was not activated: " +
+                                        (t.message ?: "unknown update error")
+                                } finally {
+                                    feedUpdating = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = feedPublicKey != null && feedConfigurationError == null && !feedUpdating,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (feedUpdating) "Updating signed feed…" else "Update threat intelligence") }
+                if (feedConfigurationError != null) {
+                    Text("Configuration required before online updates can run. The app will not trust a key or feed supplied by the server.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
         if (scanning) CircularProgressIndicator()

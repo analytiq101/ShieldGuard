@@ -3,6 +3,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val shieldGuardFeedUrl = providers.gradleProperty("shieldguardThreatFeedUrl")
+    .orElse(providers.environmentVariable("SHIELDGUARD_THREAT_FEED_URL"))
+    .getOrElse("")
+val shieldGuardFeedPublicKey = providers.gradleProperty("shieldguardThreatFeedPublicKey")
+    .orElse(providers.environmentVariable("SHIELDGUARD_THREAT_FEED_PUBLIC_KEY"))
+    .getOrElse("")
+fun buildConfigString(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
     namespace = "com.shieldguard.app"
     compileSdk = 37
@@ -20,10 +29,14 @@ android {
         create("offline") {
             dimension = "network"
             buildConfigField("boolean", "HYBRID_UPDATES_AVAILABLE", "false")
+            buildConfigField("String", "THREAT_FEED_URL", buildConfigString(""))
+            buildConfigField("String", "THREAT_FEED_PUBLIC_KEY_BASE64", buildConfigString(""))
         }
         create("hybrid") {
             dimension = "network"
             buildConfigField("boolean", "HYBRID_UPDATES_AVAILABLE", "true")
+            buildConfigField("String", "THREAT_FEED_URL", buildConfigString(shieldGuardFeedUrl))
+            buildConfigField("String", "THREAT_FEED_PUBLIC_KEY_BASE64", buildConfigString(shieldGuardFeedPublicKey))
         }
     }
     buildFeatures { compose = true; buildConfig = true }
