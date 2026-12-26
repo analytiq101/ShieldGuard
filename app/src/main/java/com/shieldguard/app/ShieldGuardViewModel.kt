@@ -38,18 +38,22 @@ class ShieldGuardViewModel : ViewModel() {
     val scope get() = viewModelScope
 
     private lateinit var appContext: Context
-    val appSnapshotMonitor: AppSnapshotMonitor
-        get() = AppSnapshotMonitor(appContext)
-    val threatFeedRepository: ThreatFeedRepository
-        get() = ThreatFeedRepository(appContext)
-    val securityEventLog: SecurityEventLog
-        get() = SecurityEventLog(appContext.filesDir)
+    private lateinit var appSnapshotMonitorInstance: AppSnapshotMonitor
+    private lateinit var threatFeedRepositoryInstance: ThreatFeedRepository
+    private lateinit var securityEventLogInstance: SecurityEventLog
+
+    val appSnapshotMonitor: AppSnapshotMonitor get() = appSnapshotMonitorInstance
+    val threatFeedRepository: ThreatFeedRepository get() = threatFeedRepositoryInstance
+    val securityEventLog: SecurityEventLog get() = securityEventLogInstance
 
     private var initialized = false
 
     fun initialize(context: Context) {
         if (initialized) return
         appContext = context.applicationContext
+        appSnapshotMonitorInstance = AppSnapshotMonitor(appContext)
+        threatFeedRepositoryInstance = ThreatFeedRepository(appContext)
+        securityEventLogInstance = SecurityEventLog(appContext.filesDir)
         initialized = true
         threatFeedEnabled.value = threatFeedRepository.updatesEnabled()
 
