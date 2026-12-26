@@ -22,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shieldguard.app.security.ApkInspection
 import com.shieldguard.app.security.ApkInspector
 import com.shieldguard.app.security.InstalledApp
@@ -54,59 +55,36 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ShieldGuardHome() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
-    var scanning by remember { mutableStateOf(false) }
-    var scanned by remember { mutableStateOf(false) }
-    var appSnapshotDiff by remember { mutableStateOf<AppSnapshotDiff?>(null) }
-    val appSnapshotMonitor = remember(context) { AppSnapshotMonitor(context) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var apkResult by remember { mutableStateOf<ApkInspection?>(null) }
-    var apkScanning by remember { mutableStateOf(false) }
-    var apkError by remember { mutableStateOf<String?>(null) }
-    var urlInput by remember { mutableStateOf("") }
-    var urlAssessment by remember { mutableStateOf<com.shieldguard.app.security.UrlRiskAssessment?>(null) }
-    var networkSnapshot by remember { mutableStateOf<com.shieldguard.app.security.NetworkSnapshot?>(null) }
-    var networkChecked by remember { mutableStateOf(false) }
-    var privacyStatus by remember { mutableStateOf<String?>(null) }
-    val threatFeedRepository = remember(context) { ThreatFeedRepository(context) }
-    var threatFeedEnabled by remember { mutableStateOf(threatFeedRepository.updatesEnabled()) }
-    var threatFeedSnapshot by remember { mutableStateOf<ThreatFeedSnapshot?>(null) }
-    var threatFeedLoaded by remember { mutableStateOf(false) }
-    var threatFeedUpdating by remember { mutableStateOf(false) }
-    var threatFeedStatus by remember { mutableStateOf("Loading the local threat database…") }
-    val securityEventLog = remember(context) { SecurityEventLog(context.filesDir) }
-    var eventLogStatus by remember { mutableStateOf("Checking local event-log integrity…") }
+    val vm: ShieldGuardViewModel = viewModel()
+    vm.initialize(context.applicationContext)
 
-    LaunchedEffect(securityEventLog) {
-        eventLogStatus = withContext(Dispatchers.IO) {
-            runCatching { securityEventLog.read() }.fold(
-                { "Integrity verified • ${it.size} local event(s)." },
-                { "Integrity warning • ${it.message ?: "event log unavailable"}" }
-            )
-        }
-    }
+    // These delegates point to ViewModel-owned state. They survive Activity
+    // recreation, while long-running work is owned by viewModelScope.
+    val scope = vm.scope
+    val appSnapshotMonitor = vm.appSnapshotMonitor
+    val threatFeedRepository = vm.threatFeedRepository
+    val securityEventLog = vm.securityEventLog
+    var apps by vm.apps
+    var scanning by vm.scanning
+    var scanned by vm.scanned
+    var appSnapshotDiff by vm.appSnapshotDiff
+    var error by vm.error
+    var apkResult by vm.apkResult
+    var apkScanning by vm.apkScanning
+    var apkError by vm.apkError
+    var urlInput by vm.urlInput
+    var urlAssessment by vm.urlAssessment
+    var networkSnapshot by vm.networkSnapshot
+    var networkChecked by vm.networkChecked
+    var privacyStatus by vm.privacyStatus
+    var threatFeedEnabled by vm.threatFeedEnabled
+    var threatFeedSnapshot by vm.threatFeedSnapshot
+    var threatFeedLoaded by vm.threatFeedLoaded
+    var threatFeedUpdating by vm.threatFeedUpdating
+    var threatFeedStatus by vm.threatFeedStatus
+    var eventLogStatus by vm.eventLogStatus
 
-    fun recordSecurityEvent(type: SecurityEventType) {
-        scope.launch(Dispatchers.IO) {
-            val result = runCatching { securityEventLog.append(type) }
-            val message = result.fold(
-                { "Integrity verified • ${it.size} local event(s)." },
-                { "Integrity warning • ${it.message ?: "event log unavailable"}" }
-            )
-            withContext(Dispatchers.Main) { eventLogStatus = message }
-        }
-    }
-
-    LaunchedEffect(threatFeedRepository) {
-        threatFeedSnapshot = withContext(Dispatchers.IO) { threatFeedRepository.currentFeed() }
-        threatFeedLoaded = true
-        threatFeedStatus = if (threatFeedSnapshot == null) {
-            "No signed phishing feed is stored on this device yet."
-        } else {
-            "Local signed feed loaded."
-        }
-    }
+    fun recordSecurityEvent(type: SecurityEventType) = vm.recordSecurityEvent(type)
 
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -117,7 +95,9 @@ private fun ShieldGuardHome() {
             apkResult = null
             scope.launch {
                 try {
-                    apkResult = withContext(Dispatchers.IO) { ApkInspector(context).inspect(uri) }
+                    apkResult = withContext(Dispatchers.IO) {
+                        ApkInspector(context.applicationContext).inspect(uri)
+                    }
                     recordSecurityEvent(SecurityEventType.APK_INSPECTION_COMPLETED)
                 } catch (e: Exception) {
                     apkError = e.message ?: "Unable to inspect this APK."
