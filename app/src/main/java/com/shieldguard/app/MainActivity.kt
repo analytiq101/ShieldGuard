@@ -29,6 +29,8 @@ import com.shieldguard.app.security.AndroidApkAnalyzer
 import com.shieldguard.app.security.ApkManifestReport
 import com.shieldguard.app.security.ApkSignatureAnalyzer
 import com.shieldguard.app.security.ApkSignatureReport
+import com.shieldguard.app.security.ApkSignerConsistency
+import com.shieldguard.app.security.ApkSignerConsistencyAnalyzer
 import com.shieldguard.app.security.PermissionGrantState
 import com.shieldguard.app.security.RiskLevel
 import com.shieldguard.app.security.UrlAssessment
@@ -93,6 +95,7 @@ private fun ShieldGuardHome() {
     var apkReport by remember { mutableStateOf<ApkStaticReport?>(null) }
     var apkManifestReport by remember { mutableStateOf<ApkManifestReport?>(null) }
     var apkSignatureReport by remember { mutableStateOf<ApkSignatureReport?>(null) }
+    var apkSignerConsistency by remember { mutableStateOf<ApkSignerConsistency?>(null) }
     var apkScanning by remember { mutableStateOf(false) }
     var apkError by remember { mutableStateOf<String?>(null) }
 
@@ -124,6 +127,7 @@ private fun ShieldGuardHome() {
             apkReport = null
             apkManifestReport = null
             apkSignatureReport = null
+            apkSignerConsistency = null
             scope.launch {
                 var stagedFile: File? = null
                 try {
@@ -154,6 +158,12 @@ private fun ShieldGuardHome() {
                     apkReport = inspection.first
                     apkManifestReport = inspection.second
                     apkSignatureReport = inspection.third
+                    apkSignerConsistency = ApkSignerConsistencyAnalyzer.compare(
+                        manifestParsed = inspection.second.parsed,
+                        androidSignerSha256 = inspection.second.signerSha256,
+                        signatureVerified = inspection.third.verified,
+                        verifiedSignerSha256 = inspection.third.signerSha256
+                    )
                 } catch (t: Exception) {
                     apkError = t.message ?: "Unable to inspect the selected APK."
                 } finally {
@@ -252,6 +262,24 @@ private fun ShieldGuardHome() {
                         }
                     } else {
                         Text(manifest.error ?: "Manifest metadata unavailable.")
+                    }
+                }
+                apkSignerConsistency?.let { consistency ->
+                    Divider()
+                    Text("Independent signer cross-check", style = MaterialTheme.typography.titleMedium)
+                    when (consistency) {
+                        ApkSignerConsistency.MATCH -> Text(
+                            "Signer sets agree between Android metadata and cryptographic verification.",
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        ApkSignerConsistency.MISMATCH -> Text(
+                            "CRITICAL: Android metadata and cryptographic verification report different signer certificates. Treat this APK as untrusted.",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        ApkSignerConsistency.UNAVAILABLE -> Text(
+                            "Signer cross-check unavailable: one or both independent inspections did not return a valid signer set.",
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
                 apkSignatureReport?.let { signature ->
