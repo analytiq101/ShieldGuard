@@ -1,0 +1,54 @@
+package com.shieldguard.app.security
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class InstalledAppScannerInstrumentedTest {
+    @Test
+    fun scanIncludesThisAppAndItsSigningCertificateFingerprint() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val apps = InstalledAppScanner(context).scan()
+        val ownApp = apps.firstOrNull { it.packageName == context.packageName }
+
+        assertNotNull("The installed-app inventory must include ShieldGuard itself.", ownApp)
+        assertEquals(context.packageName, ownApp?.packageName)
+        assertTrue("App label must not be blank.", !ownApp?.label.isNullOrBlank())
+        assertTrue(
+            "The installed APK must expose a SHA-256 signer fingerprint.",
+            ownApp?.signerSha256?.matches(Regex("[0-9A-F]{64}")) == true
+        )
+    }
+
+    @Test
+    fun inventoryIsSortedByDescendingPermissionRisk() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val apps = InstalledAppScanner(context).scan()
+
+        assertTrue("Installed package inventory should not be empty.", apps.isNotEmpty())
+        apps.zipWithNext().forEach { (current, next) ->
+            assertTrue(
+                "Higher-risk apps must appear before lower-risk apps.",
+                current.risk.score >= next.risk.score
+            )
+        }
+    }
+
+    @Test
+    fun permissionAssessmentsReferOnlyToDeclaredSensitivePermissions() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val apps = InstalledAppScanner(context).scan()
+
+        apps.forEach { app ->
+            app.permissionAssessments.forEach { assessment ->
+                assertTrue(assessment.permission in app.requestedPermissions)
+                assertNotNull(AppRiskAnalyzer.permissionLabel(assessment.permission))
+            }
+        }
+    }
+}

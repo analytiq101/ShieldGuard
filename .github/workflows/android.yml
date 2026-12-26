@@ -3,63 +3,266 @@ name: ShieldGuard Android CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "threat-feed/**"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "threat-feed/**"
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
+  security-events: write
 
 concurrency:
   group: shieldguard-android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
     steps:
+      - name: Configure Git's initial branch name
+        run: git config --global init.defaultBranch main
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Verify all workflow actions use immutable commit SHAs
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          failures = []
+          for workflow in sorted(Path(".github/workflows").glob("*.yml")):
+              for number, line in enumerate(workflow.read_text(encoding="utf-8").splitlines(), 1):
+                  match = re.match(r"^\s*uses:\s*([^\s#]+)", line)
+                  if not match:
+                      continue
+                  reference = match.group(1)
+                  if "@" not in reference:
+                      failures.append(f"{workflow}:{number}: action has no immutable ref")
+                      continue
+                  action, ref = reference.rsplit("@", 1)
+                  if not re.fullmatch(r"[0-9a-fA-F]{40}", ref):
+                      failures.append(f"{workflow}:{number}: {action} is not pinned to a 40-character commit SHA")
+          if failures:
+              raise SystemExit("\n".join(failures))
+          print("All third-party and first-party workflow actions are pinned to immutable commit SHAs.")
+          PY
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-          accept-android-sdk-licenses: true
-      - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.8.1'
-          cache-provider: basic
-      - name: Run unit tests and build both variants
-        run: gradle --no-daemon testOfflineDebugUnitTest assembleOfflineDebug assembleHybridDebug --stacktrace
-      - name: Verify offline APK has no INTERNET permission
+      - name: Verify preinstalled Android SDK
         shell: bash
         run: |
           set -euo pipefail
-          APK="app/build/outputs/apk/offline/debug/app-offline-debug.apk"
-          AAPT="$ANDROID_HOME/build-tools/37.0.0/aapt"
-          test -f "$APK"
-          test -x "$AAPT"
-          "$AAPT" dump permissions "$APK" | tee offline-permissions.txt
-          if grep -q 'android.permission.INTERNET' offline-permissions.txt; then
-            echo "ERROR: Offline APK unexpectedly requests INTERNET."
+          : "${ANDROID_HOME:?ANDROID_HOME is not set on this runner}"
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/aapt"
+          echo "Android SDK platform 37.2 and Build Tools 37.0.0 are available."
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: '9.9.3'
+          cache-provider: basic
+      - name: Run tests, lint and all build variants
+        run: |
+          gradle --no-daemon --warning-mode all \
+            testOfflineDebugUnitTest \
+            lintOfflineRelease lintHybridRelease \
+            assembleOfflineDebug assembleHybridDebug \
+            assembleOfflineRelease assembleHybridRelease \
+            --stacktrace
+      - name: Enable KVM group permissions
+        if: github.event_name == 'pull_request'
+        run: |
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::This runner does not expose /dev/kvm; hardware-accelerated emulator tests cannot run here."
             exit 1
           fi
-      - name: Upload APKs and test reports
-        uses: actions/upload-artifact@v6
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo chmod 0666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          ls -l /dev/kvm
+      - name: Run installed-app scanner instrumentation tests on Android emulator
+        if: github.event_name == 'pull_request'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          name: ShieldGuard-0.1.0-debug-apks
+          api-level: 35
+          target: aosp_atd
+          arch: x86_64
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          emulator-boot-timeout: 900
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: gradle --no-daemon connectedOfflineDebugAndroidTest --stacktrace
+      - name: Generate resolved Android runtime dependency SBOM
+        run: |
+          set -euo pipefail
+          gradle --no-daemon cyclonedxBom --stacktrace
+          cp build/reports/cyclonedx/bom.json shieldguard-sbom.cdx.json
+      - name: Validate resolved CycloneDX runtime dependency document
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("shieldguard-sbom.cdx.json")
+          document = json.loads(path.read_text(encoding="utf-8"))
+          if document.get("bomFormat") != "CycloneDX":
+              raise SystemExit("Generated SBOM is not CycloneDX JSON")
+          if not str(document.get("specVersion", "")).startswith("1."):
+              raise SystemExit("CycloneDX SBOM has no supported schema version")
+          components = document.get("components")
+          dependencies = document.get("dependencies")
+          if not isinstance(components, list) or len(components) < 10:
+              raise SystemExit(
+                  f"Android runtime SBOM is unexpectedly incomplete: {len(components or [])} components"
+              )
+          if not isinstance(dependencies, list) or not dependencies:
+              raise SystemExit("CycloneDX dependency relationship graph is missing")
+          missing_purls = [
+              component.get("name", "<unnamed>")
+              for component in components
+              if component.get("type") == "library" and not component.get("purl")
+          ]
+          if missing_purls:
+              raise SystemExit("SBOM libraries missing package URLs: " + ", ".join(missing_purls[:10]))
+          print(
+              f"Validated Android runtime CycloneDX SBOM: {len(components)} components, "
+              f"{len(dependencies)} dependency relationship nodes."
+          )
+          PY
+      - name: Upload resolved Android runtime dependency SBOM
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: shieldguard-sbom.cdx.json
+          path: shieldguard-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify offline APKs have no INTERNET permission
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAPT="$ANDROID_HOME/build-tools/37.0.0/aapt"
+          for APK in \
+            app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+            app/build/outputs/apk/offline/release/app-offline-release-unsigned.apk; do
+            test -f "$APK"
+            REPORT="offline-permissions-$(basename "$APK").txt"
+            "$AAPT" dump permissions "$APK" | tee "$REPORT"
+            if grep -q 'android.permission.INTERNET' "$REPORT"; then
+              echo "ERROR: Offline APK unexpectedly requests INTERNET: $APK"
+              exit 1
+            fi
+          done
+          for APK in \
+            app/build/outputs/apk/hybrid/debug/app-hybrid-debug.apk \
+            app/build/outputs/apk/hybrid/release/app-hybrid-release-unsigned.apk; do
+            test -f "$APK"
+            REPORT="hybrid-permissions-$(basename "$APK").txt"
+            "$AAPT" dump permissions "$APK" | tee "$REPORT"
+            if ! grep -q 'android.permission.INTERNET' "$REPORT"; then
+              echo "ERROR: Hybrid APK is missing its declared update-network permission: $APK"
+              exit 1
+            fi
+          done
+          if grep -R -E 'android.permission.BIND_VPN_SERVICE|android.permission.BIND_ACCESSIBILITY_SERVICE|android.net.VpnService|AccessibilityService' app/src/*/AndroidManifest.xml; then
+            echo "ERROR: VPN or Accessibility service declaration is not allowed in ShieldGuard."
+            exit 1
+          fi
+      - name: Upload lint diagnostics when validation fails
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ShieldGuard-lint-diagnostics
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            app/build/reports/lint-results-*.html
+            app/build/reports/lint-results-*.sarif
+            app/build/reports/lint-results-*.xml
+      - name: Upload connected Android test diagnostics when validation fails
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ShieldGuard-android-test-diagnostics
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            app/build/reports/androidTests/connected/**
+            app/build/outputs/androidTest-results/**
+            app/build/outputs/logs/**
+      - name: Upload APKs and test reports
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ShieldGuard-0.1.0-debug-and-release-apks
+          retention-days: 7
           if-no-files-found: error
           path: |
             app/build/outputs/apk/offline/debug/*.apk
             app/build/outputs/apk/hybrid/debug/*.apk
+            app/build/outputs/apk/offline/release/*.apk
+            app/build/outputs/apk/hybrid/release/*.apk
             app/build/reports/tests/testOfflineDebugUnitTest/**
-            offline-permissions.txt
+            app/build/reports/lint-results-*.html
+            offline-permissions-*.txt
+            hybrid-permissions-*.txt
+  osv-scan:
+    name: OSV Android runtime dependency vulnerability scan
+    needs: build-test
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+    with:
+      runs-on: ubuntu-26.04
+      download-artifact: shieldguard-sbom.cdx.json
+      scan-args: |-
+        -L ./shieldguard-sbom.cdx.json
+      upload-sarif: false
+      fail-on-vuln: true
+
+  cleanup-old-artifacts:
+    name: Keep only the latest complete branch artifacts
+    needs: [build-test, osv-scan]
+    if: needs.build-test.result == 'success' && needs.osv-scan.result == 'success'
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Delete artifacts from older successful runs on this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          workflow_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/android.yml" --jq '.id')"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow_id}/runs?branch=${BRANCH}&status=success&per_page=100" --jq '.workflow_runs[].id' |
+          while read -r run_id; do
+            [ -n "${run_id}" ] || continue
+            [ "${run_id}" = "${CURRENT_RUN_ID}" ] && continue
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts?per_page=100" --jq '.artifacts[].id' |
+            while read -r artifact_id; do
+              [ -n "${artifact_id}" ] || continue
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}"
+              echo "Deleted artifact ${artifact_id} from older successful run ${run_id}"
+            done
+          done

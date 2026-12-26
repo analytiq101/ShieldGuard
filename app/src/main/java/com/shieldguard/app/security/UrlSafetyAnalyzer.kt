@@ -1,0 +1,306 @@
+package com.shieldguard.app.security
+
+import java.net.IDN
+import java.net.InetAddress
+import java.net.URI
+import java.util.Locale
+
+enum class UrlRisk { NO_LOCAL_WARNING, REVIEW, HIGH_RISK, INVALID }
+
+data class UrlFinding(val title: String, val detail: String)
+
+data class UrlAssessment(
+    val submittedUrl: String,
+    val normalizedUrl: String?,
+    val host: String?,
+    val risk: UrlRisk,
+    val findings: List<UrlFinding>,
+    val explanation: String
+)
+
+/**
+ * Conservative, fully on-device URL triage.
+ *
+ * This is a heuristic layer, not a reputation service or malware verdict. A URL with
+ * no findings is NOT guaranteed safe; known-bad domain matching will be supplied by
+ * the separately verified threat-feed module.
+ */
+object UrlSafetyAnalyzer {
+    private val schemePattern = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+    private val ipv4Pattern = Regex("^(\\d{1,3}\\.){3}\\d{1,3}$")
+
+    fun analyze(input: String, verifiedThreatFeed: VerifiedThreatFeed? = null): UrlAssessment {
+        val submitted = input.trim()
+        if (submitted.isEmpty() || submitted.length > 4096 ||
+            submitted.any { it.code < 0x20 || it.code == 0x7f }
+        ) return invalid(submitted, "Enter a URL without control characters (maximum 4096 characters).")
+
+        val hasExplicitWebScheme = Regex("^(?i:https?)://").containsMatchIn(submitted)
+        val explicitScheme = schemePattern.find(submitted)?.value?.dropLast(1)?.lowercase(Locale.ROOT)
+        if (!hasExplicitWebScheme && explicitScheme in setOf("javascript", "file", "content", "intent", "data")) {
+            return invalid(submitted, "Only HTTP and HTTPS web addresses can be checked.")
+        }
+        // A colon in a hostname followed by a port (example.com:8443) is not a URI scheme.
+        val candidate = if (hasExplicitWebScheme) submitted else "https://$submitted"
+        val uri = try {
+            URI(candidate)
+        } catch (_: Exception) {
+            return invalid(submitted, "The address could not be parsed.")
+        }
+
+        val scheme = uri.scheme?.lowercase(Locale.ROOT)
+            ?: return invalid(submitted, "The address has no valid scheme.")
+        if (scheme !in setOf("http", "https")) {
+            return invalid(submitted, "Only HTTP and HTTPS web addresses can be checked.")
+        }
+
+        val authority = uri.rawAuthority
+            ?: return invalid(submitted, "The address must include a hostname.")
+        if (authority.contains('%')) {
+            return invalid(submitted, "Encoded characters in the hostname are not accepted.")
+        }
+        val hostPort = authority.substringAfterLast('@')
+        val rawPort: String?
+        val rawHost = when {
+            hostPort.startsWith("[") -> {
+                val close = hostPort.indexOf(']')
+                if (close <= 1) return invalid(submitted, "The IPv6 hostname is malformed.")
+                val suffix = hostPort.substring(close + 1)
+                if (suffix.isNotEmpty() && !suffix.startsWith(":")) {
+                    return invalid(submitted, "The hostname or port is malformed.")
+                }
+                rawPort = suffix.takeIf { it.isNotEmpty() }?.drop(1)
+                hostPort.substring(1, close)
+            }
+            hostPort.count { it == ':' } == 1 -> {
+                val split = hostPort.lastIndexOf(':')
+                rawPort = hostPort.substring(split + 1)
+                hostPort.substring(0, split)
+            }
+            hostPort.contains(':') -> return invalid(submitted, "IPv6 addresses must use brackets and the hostname or port must be valid.")
+            else -> {
+                rawPort = null
+                hostPort
+            }
+        }.trimEnd('.')
+        if (rawPort != null && (rawPort.isEmpty() || !rawPort.all { it in '0'..'9' } ||
+                rawPort.toIntOrNull()?.let { it in 1..65535 } != true)
+        ) {
+            return invalid(submitted, "The port must be a number between 1 and 65535.")
+        }
+        if (rawHost.isBlank() || rawHost.length > 253) {
+            return invalid(submitted, "The hostname is missing or too long.")
+        }
+        if (isAmbiguousNumericHost(rawHost)) {
+            return invalid(submitted, "This numeric hostname uses an ambiguous IP-address representation and is not accepted.")
+        }
+
+        val isIpv6Literal = rawHost.contains(':')
+        val asciiHost = if (isIpv6Literal) {
+            rawHost.lowercase(Locale.ROOT)
+        } else try {
+            IDN.toASCII(rawHost, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT)
+        } catch (_: Exception) {
+            return invalid(submitted, "The hostname contains invalid internationalized characters.")
+        }
+        if (asciiHost.isBlank() || asciiHost.split('.').any { it.isBlank() || it.length > 63 }) {
+            return invalid(submitted, "The hostname format is invalid.")
+        }
+
+        val findings = mutableListOf<UrlFinding>()
+        val normalized = buildString {
+            append(scheme).append("://").append(
+                if (rawHost.contains(':')) "[$asciiHost]" else asciiHost
+            )
+            rawPort?.toIntOrNull()?.let { append(':').append(it) }
+            append(uri.rawPath.orEmpty().ifEmpty { "/" })
+            uri.rawQuery?.let { append('?').append(it) }
+            uri.rawFragment?.let { append('#').append(it) }
+        }
+
+        if (authority.contains('@')) {
+            findings += UrlFinding(
+                "Embedded login information",
+                "The address contains user-info before the hostname, a pattern sometimes used to disguise the real destination."
+            )
+        }
+        if (scheme == "http") {
+            findings += UrlFinding(
+                "Unencrypted HTTP",
+                "This address does not use HTTPS; information sent to the site may be exposed or modified in transit."
+            )
+        }
+        if (rawHost.any { it.code > 127 } || asciiHost.split('.').any { it.startsWith("xn--") }) {
+            findings += UrlFinding(
+                "Internationalized hostname",
+                "The hostname contains Unicode or punycode. Verify every character and the actual domain before opening it."
+            )
+        }
+        if (ipv4Pattern.matches(asciiHost) && asciiHost.split('.').any { octet -> octet.toIntOrNull()?.let { it !in 0..255 } ?: true }) {
+            return invalid(submitted, "The IPv4 address contains an octet outside the valid range.")
+        }
+        if (isIpAddress(asciiHost)) {
+            findings += UrlFinding(
+                "IP-address destination",
+                "The address uses a numeric host instead of a conventional domain. Confirm that this is an expected destination."
+            )
+        }
+        if (isLocalOrPrivateHost(asciiHost)) {
+            findings += UrlFinding(
+                "Local or private network destination",
+                "The hostname appears to target this device, a local network, or a private address rather than a public website."
+            )
+        }
+        if (uri.port !in listOf(-1, 80, 443)) {
+            findings += UrlFinding(
+                "Unusual web port",
+                "The address specifies a non-standard HTTP/HTTPS port."
+            )
+        }
+        if (asciiHost.split('.').size >= 5) {
+            findings += UrlFinding(
+                "Deeply nested hostname",
+                "The hostname has many subdomain levels. Check which registered domain actually owns the site."
+            )
+        }
+        if (hasMixedScriptLabel(asciiHost)) {
+            findings += UrlFinding(
+                "Mixed-script hostname label",
+                "At least one hostname label combines different writing systems. This can be used in look-alike domains; it is a warning for careful review, not proof that the site is malicious."
+            )
+        }
+        if (rawHost.length != asciiHost.length && findings.none { it.title == "Internationalized hostname" }) {
+            findings += UrlFinding(
+                "Hostname normalization",
+                "The hostname changes during IDN normalization. Review the displayed normalized address carefully."
+            )
+        }
+
+        if (verifiedThreatFeed?.matchesHost(asciiHost) == true) {
+            findings += UrlFinding(
+                "Known malicious domain",
+                "This hostname matches a domain in the currently verified threat feed. Do not visit or enter credentials."
+            )
+        }
+        val risk = when {
+            findings.any { it.title == "Known malicious domain" || it.title == "Embedded login information" || it.title == "Local or private network destination" } -> UrlRisk.HIGH_RISK
+            findings.isNotEmpty() -> UrlRisk.REVIEW
+            else -> UrlRisk.NO_LOCAL_WARNING
+        }
+        val explanation = when (risk) {
+            UrlRisk.HIGH_RISK -> "High-risk URL pattern detected. Do not open unless you fully understand the destination."
+            UrlRisk.REVIEW -> "Review the warnings before opening this address."
+            UrlRisk.NO_LOCAL_WARNING -> "No local warning pattern was detected. This does not prove the site is safe or check its reputation."
+            UrlRisk.INVALID -> "This address could not be checked."
+        }
+        return UrlAssessment(submitted, normalized, asciiHost, risk, findings, explanation)
+    }
+
+    private fun invalid(input: String, reason: String) = UrlAssessment(
+        submittedUrl = input,
+        normalizedUrl = null,
+        host = null,
+        risk = UrlRisk.INVALID,
+        findings = listOf(UrlFinding("Invalid address", reason)),
+        explanation = reason
+    )
+
+    /**
+     * Heuristic IDN check: detect labels that combine distinct Unicode writing
+     * systems. COMMON and INHERITED characters (digits, hyphens, combining marks)
+     * do not create a mixed-script result. This is not full Unicode confusable
+     * detection and deliberately does not classify single-script IDNs as mixed.
+     */
+    private fun hasMixedScriptLabel(asciiHost: String): Boolean {
+        return asciiHost.split('.').any { asciiLabel ->
+            val unicodeLabel = try {
+                IDN.toUnicode(asciiLabel)
+            } catch (_: Exception) {
+                asciiLabel
+            }
+            val scripts = mutableSetOf<Character.UnicodeScript>()
+            var index = 0
+            while (index < unicodeLabel.length) {
+                val codePoint = unicodeLabel.codePointAt(index)
+                val script = Character.UnicodeScript.of(codePoint)
+                if (script != Character.UnicodeScript.COMMON &&
+                    script != Character.UnicodeScript.INHERITED &&
+                    script != Character.UnicodeScript.UNKNOWN
+                ) scripts += script
+                if (scripts.size > 1) return@any true
+                index += Character.charCount(codePoint)
+            }
+            false
+        }
+    }
+
+    private fun isIpAddress(host: String): Boolean =
+        ipv4Pattern.matches(host) || host.contains(':')
+
+    /**
+     * Reject legacy numeric host forms (single-integer, shortened, octal-like,
+     * hexadecimal, and zero-padded dotted IPv4). Different URL stacks can
+     * interpret these differently, so they must not receive a normal domain verdict.
+     */
+    private fun isAmbiguousNumericHost(host: String): Boolean {
+        val lower = host.lowercase(Locale.ROOT)
+        if (Regex("^0x[0-9a-f]+$").matches(lower)) return true
+        if (!Regex("^[0-9.]+$").matches(host)) return false
+        if (!ipv4Pattern.matches(host)) return true
+        val octets = host.split('.')
+        return octets.any { part ->
+            val value = part.toIntOrNull()
+            value == null || value !in 0..255 || (part.length > 1 && part.startsWith('0'))
+        }
+    }
+
+    private fun isLocalOrPrivateHost(host: String): Boolean {
+        if (host == "localhost" || host.endsWith(".localhost") ||
+            host.endsWith(".local") || host.endsWith(".internal")
+        ) return true
+
+        if (host.contains(':')) {
+            // Only parse a syntactically identified IPv6 literal here; never resolve a
+            // hostname or perform network access during URL inspection.
+            val address = try {
+                InetAddress.getByName(host)
+            } catch (_: Exception) {
+                return false
+            }
+            val bytes = address.address
+            val first = bytes.firstOrNull()?.toInt()?.and(0xff) ?: return false
+            // Treat non-public special-purpose ranges as sensitive destinations.
+            // IPv4-mapped IPv6 literals are classified by their embedded IPv4 address.
+            if (bytes.size == 4) return isNonPublicIpv4(bytes.map { it.toInt() and 0xff })
+            return address.isAnyLocalAddress || address.isLoopbackAddress ||
+                address.isLinkLocalAddress || address.isSiteLocalAddress ||
+                (first and 0xfe) == 0xfc || // IPv6 unique-local fc00::/7
+                first == 0xff || // IPv6 multicast
+                (bytes.size == 16 && first == 0x20 &&
+                    (bytes[1].toInt() and 0xff) == 0x01 &&
+                    (bytes[2].toInt() and 0xff) == 0x0d &&
+                    (bytes[3].toInt() and 0xff) == 0xb8) // documentation 2001:db8::/32
+        }
+
+        if (!ipv4Pattern.matches(host)) return false
+        val octets = host.split('.').mapNotNull { it.toIntOrNull() }
+        if (octets.size != 4 || octets.any { it !in 0..255 }) return false
+        return isNonPublicIpv4(octets)
+    }
+
+    private fun isNonPublicIpv4(octets: List<Int>): Boolean {
+        if (octets.size != 4 || octets.any { it !in 0..255 }) return true
+        val (a, b, c) = octets
+        return a == 0 || a == 10 || a == 127 || a >= 224 ||
+            (a == 100 && b in 64..127) || // shared address space 100.64.0.0/10
+            (a == 169 && b == 254) ||
+            (a == 172 && b in 16..31) ||
+            (a == 192 && b == 0) || // protocol assignments 192.0.0.0/24
+            (a == 192 && b == 0 && c == 2) ||
+            (a == 192 && b == 88 && c == 99) ||
+            (a == 192 && b == 168) ||
+            (a == 198 && b in 18..19) || // benchmarking 198.18.0.0/15
+            (a == 198 && b == 51 && c == 100) ||
+            (a == 203 && b == 0 && c == 113)
+    }
+}

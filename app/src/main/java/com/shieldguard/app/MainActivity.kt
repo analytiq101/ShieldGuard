@@ -1,8 +1,17 @@
 package com.shieldguard.app
 
 import android.os.Bundle
+import android.net.Uri
+import java.io.File
+import java.io.FileOutputStream
+import java.security.KeyFactory
+import java.security.PublicKey
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,7 +22,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shieldguard.app.security.InstalledApp
 import com.shieldguard.app.security.InstalledAppScanner
+import com.shieldguard.app.security.ApkStaticAnalyzer
+import com.shieldguard.app.security.ApkStaticReport
+import com.shieldguard.app.security.ApkFindingSeverity
+import com.shieldguard.app.security.AndroidApkAnalyzer
+import com.shieldguard.app.security.ApkManifestReport
+import com.shieldguard.app.security.ApkSignatureAnalyzer
+import com.shieldguard.app.security.ApkSignatureReport
+import com.shieldguard.app.security.ApkSignerConsistency
+import com.shieldguard.app.security.ApkSignerConsistencyAnalyzer
+import com.shieldguard.app.security.PermissionGrantState
 import com.shieldguard.app.security.RiskLevel
+import com.shieldguard.app.security.UrlAssessment
+import com.shieldguard.app.security.UrlRisk
+import com.shieldguard.app.security.UrlSafetyAnalyzer
+import com.shieldguard.app.security.ThreatFeedCache
+import com.shieldguard.app.security.ThreatFeedRepository
+import com.shieldguard.app.security.ThreatFeedVersionStore
+import com.shieldguard.app.security.VerifiedThreatFeed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,10 +61,118 @@ class MainActivity : ComponentActivity() {
 private fun ShieldGuardHome() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val feedPublicKey: PublicKey? = remember {
+        if (BuildConfig.THREAT_FEED_PUBLIC_KEY_BASE64.isBlank()) null
+        else runCatching {
+            val encoded = Base64.getDecoder().decode(BuildConfig.THREAT_FEED_PUBLIC_KEY_BASE64)
+            KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(encoded))
+        }.getOrNull()
+    }
+    val feedConfigurationError = remember {
+        when {
+            !BuildConfig.HYBRID_UPDATES_AVAILABLE -> "Offline build: threat-feed networking is disabled."
+            BuildConfig.THREAT_FEED_URL.isBlank() -> "No release-controlled threat-feed URL is configured."
+            BuildConfig.THREAT_FEED_PUBLIC_KEY_BASE64.isBlank() -> "No release-pinned threat-feed public key is configured."
+            feedPublicKey == null -> "The configured threat-feed public key is invalid."
+            else -> null
+        }
+    }
+    val feedRepository = remember(context) {
+        ThreatFeedRepository(
+            ThreatFeedCache(File(context.filesDir, "security/threat-feed.cache")),
+            ThreatFeedVersionStore(context)
+        )
+    }
+    var activeThreatFeed by remember { mutableStateOf<VerifiedThreatFeed?>(null) }
+    var feedStatus by remember { mutableStateOf("Checking signed threat-feed cache…") }
+    var feedUpdating by remember { mutableStateOf(false) }
     var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
     var scanned by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var urlInput by remember { mutableStateOf("") }
+    var urlAssessment by remember { mutableStateOf<UrlAssessment?>(null) }
+    var apkReport by remember { mutableStateOf<ApkStaticReport?>(null) }
+    var apkManifestReport by remember { mutableStateOf<ApkManifestReport?>(null) }
+    var apkSignatureReport by remember { mutableStateOf<ApkSignatureReport?>(null) }
+    var apkSignerConsistency by remember { mutableStateOf<ApkSignerConsistency?>(null) }
+    var apkScanning by remember { mutableStateOf(false) }
+    var apkError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(feedPublicKey, feedConfigurationError) {
+        if (feedConfigurationError != null || feedPublicKey == null) {
+            feedStatus = feedConfigurationError ?: "Threat-feed configuration unavailable."
+        } else {
+            try {
+                val cached = withContext(Dispatchers.IO) {
+                    feedRepository.load(feedPublicKey, System.currentTimeMillis() / 1000L)
+                }
+                activeThreatFeed = cached
+                feedStatus = if (cached == null) {
+                    "No verified feed is cached yet. Update to download the release-signed feed."
+                } else {
+                    "Verified feed v${cached.version} loaded • ${cached.blockedDomains.size} domains."
+                }
+            } catch (t: Exception) {
+                activeThreatFeed = null
+                feedStatus = "Cached feed rejected: " + (t.message ?: "verification failed")
+            }
+        }
+    }
+
+    val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null && !apkScanning) {
+            apkScanning = true
+            apkError = null
+            apkReport = null
+            apkManifestReport = null
+            apkSignatureReport = null
+            apkSignerConsistency = null
+            scope.launch {
+                var stagedFile: File? = null
+                try {
+                    val inspection = withContext(Dispatchers.IO) {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: error("Unable to read the selected file.")
+                        stagedFile = File.createTempFile("shieldguard-apk-", ".apk", context.cacheDir)
+                        input.use { source ->
+                            FileOutputStream(stagedFile!!).use { target ->
+                                val buffer = ByteArray(16 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val read = source.read(buffer)
+                                    if (read < 0) break
+                                    total += read
+                                    require(total <= ApkStaticAnalyzer.DEFAULT_MAX_FILE_BYTES) {
+                                        "Selected file exceeds the 512 MiB inspection limit."
+                                    }
+                                    target.write(buffer, 0, read)
+                                }
+                            }
+                        }
+                        val archive = ApkStaticAnalyzer().analyze(stagedFile!!)
+                        val manifest = AndroidApkAnalyzer(context.packageManager).analyze(stagedFile!!)
+                        val signature = ApkSignatureAnalyzer().analyze(stagedFile!!)
+                        Triple(archive, manifest, signature)
+                    }
+                    apkReport = inspection.first
+                    apkManifestReport = inspection.second
+                    apkSignatureReport = inspection.third
+                    apkSignerConsistency = ApkSignerConsistencyAnalyzer.compare(
+                        manifestParsed = inspection.second.parsed,
+                        androidSignerSha256 = inspection.second.signerSha256,
+                        signatureVerified = inspection.third.verified,
+                        verifiedSignerSha256 = inspection.third.signerSha256
+                    )
+                } catch (t: Exception) {
+                    apkError = t.message ?: "Unable to inspect the selected APK."
+                } finally {
+                    stagedFile?.delete()
+                    apkScanning = false
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(20.dp),
@@ -49,9 +183,9 @@ private fun ShieldGuardHome() {
         Card {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Installed-app security advisor", style = MaterialTheme.typography.titleLarge)
-                Text("Review requested permissions and signing-certificate fingerprints. Analysis stays on this device.")
+                Text("Review requested permissions, runtime grant status, and signing-certificate fingerprints. Analysis stays on this device.")
                 Text(if (BuildConfig.HYBRID_UPDATES_AVAILABLE)
-                    "Hybrid build • scanning is offline; online updates are not yet implemented."
+                    "Hybrid build • scanning is on-device; signed-feed updates require release-pinned feed configuration."
                 else "Offline build • no network permission.")
                 Button(
                     onClick = {
@@ -75,11 +209,190 @@ private fun ShieldGuardHome() {
                 ) { Text(if (scanning) "Scanning…" else "Scan installed apps") }
             }
         }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("APK file security inspection", style = MaterialTheme.typography.titleLarge)
+                Text("Select an APK for bounded, on-device archive inspection. The temporary copy is deleted after the scan.")
+                Button(
+                    onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
+                    enabled = !apkScanning,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (apkScanning) "Inspecting APK…" else "Choose APK to inspect") }
+                apkError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                apkReport?.let { report ->
+                    Text(report.fileName, style = MaterialTheme.typography.titleMedium)
+                    Text(if (report.isReadableArchive) "Readable archive" else "Archive could not be inspected")
+                    Text("Entries: ${report.entryCount} • DEX files: ${report.dexFileCount} • Native libraries: ${report.nativeLibraryCount}")
+                    report.findings.forEach { finding ->
+                        val label = when (finding.severity) {
+                            ApkFindingSeverity.INFO -> "INFO"
+                            ApkFindingSeverity.REVIEW -> "REVIEW"
+                            ApkFindingSeverity.HIGH -> "HIGH"
+                        }
+                        Text("$label • ${finding.title}: ${finding.detail}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                apkManifestReport?.let { manifest ->
+                    Divider()
+                    Text("Android manifest and signer analysis", style = MaterialTheme.typography.titleMedium)
+                    if (manifest.parsed) {
+                        Text("Package: " + (manifest.packageName ?: "unknown"))
+                        Text("Version: " + (manifest.versionName ?: "not declared") +
+                            " • min SDK: " + (manifest.minSdk ?: "unknown") +
+                            " • target SDK: " + (manifest.targetSdk ?: "unknown"))
+                        Text("Debuggable: " + manifest.debuggable +
+                            " • backup allowed: " + manifest.allowBackup +
+                            " • manifest cleartext flag set: " + manifest.cleartextTrafficFlagSet +
+                            " • test-only: " + manifest.testOnly)
+                        Text("Android 7.0+ Network Security Config can override the cleartext flag; domain-specific rules are not inspected here.", style = MaterialTheme.typography.bodySmall)
+                        Text("Requested permissions: " + manifest.requestedPermissions.size)
+                        manifest.requestedPermissions.take(12).forEach {
+                            Text("• " + it, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (manifest.requestedPermissions.size > 12) {
+                            Text("…and " + (manifest.requestedPermissions.size - 12) + " more")
+                        }
+                        manifest.signerSha256.forEachIndexed { index, fingerprint ->
+                            Text("Signer " + (index + 1) + " SHA-256: " + fingerprint,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        manifest.findings.forEach {
+                            Text("• " + it, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                    } else {
+                        Text(manifest.error ?: "Manifest metadata unavailable.")
+                    }
+                }
+                apkSignerConsistency?.let { consistency ->
+                    Divider()
+                    Text("Independent signer cross-check", style = MaterialTheme.typography.titleMedium)
+                    when (consistency) {
+                        ApkSignerConsistency.MATCH -> Text(
+                            "Signer sets agree between Android metadata and cryptographic verification.",
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        ApkSignerConsistency.MISMATCH -> Text(
+                            "CRITICAL: Android metadata and cryptographic verification report different signer certificates. Treat this APK as untrusted.",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        ApkSignerConsistency.UNAVAILABLE -> Text(
+                            "Signer cross-check unavailable: one or both independent inspections did not return a valid signer set.",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                apkSignatureReport?.let { signature ->
+                    Divider()
+                    Text("Cryptographic APK signature verification", style = MaterialTheme.typography.titleMedium)
+                    Text(if (signature.verified) "Signature verification passed" else "Signature verification failed or unavailable",
+                        color = if (signature.verified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    if (signature.verified) {
+                        Text("Verified schemes: " + signature.verifiedSchemes.joinToString(", "))
+                        signature.signerSha256.forEachIndexed { index, fingerprint ->
+                            Text("Verified signer " + (index + 1) + " SHA-256: " + fingerprint,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    signature.errors.take(8).forEach { Text("Error: " + it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    signature.warnings.take(8).forEach { Text("Warning: " + it, style = MaterialTheme.typography.bodySmall) }
+                    signature.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    Text("This verifies APK signing integrity, not whether the signer is trustworthy or the app is malware-free.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Inspection combines archive structure, Android manifest metadata, signer fingerprints, and cryptographic signature verification. A valid signature proves integrity under its signing key, not publisher identity or safety.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Phishing and suspicious-URL check", style = MaterialTheme.typography.titleLarge)
+                Text("Inspect a link locally before opening it. No connection is made and no browsing history is collected.")
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it; urlAssessment = null },
+                    label = { Text("Website address") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        val unexpiredFeed = activeThreatFeed?.takeIf {
+                            it.expiresAtEpochSeconds > System.currentTimeMillis() / 1000L
+                        }
+                        urlAssessment = UrlSafetyAnalyzer.analyze(urlInput, unexpiredFeed)
+                    },
+                    enabled = urlInput.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Check URL") }
+                urlAssessment?.let { assessment ->
+                    val heading = when (assessment.risk) {
+                        UrlRisk.NO_LOCAL_WARNING -> "No local warning found"
+                        UrlRisk.REVIEW -> "Review this address"
+                        UrlRisk.HIGH_RISK -> "High-risk pattern detected"
+                        UrlRisk.INVALID -> "Address could not be checked"
+                    }
+                    Text(heading, style = MaterialTheme.typography.titleMedium)
+                    Text(assessment.explanation)
+                    assessment.normalizedUrl?.let { Text("Normalized: " + it, style = MaterialTheme.typography.bodySmall) }
+                    assessment.findings.forEach { finding ->
+                        Text("• " + finding.title + ": " + finding.detail, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Text(
+                    if (activeThreatFeed == null)
+                        "No verified reputation feed is active. No-warning is not a safety guarantee."
+                    else
+                        "URL checks also compare the hostname with the currently verified signed threat feed. No-warning is not a safety guarantee.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Signed threat intelligence", style = MaterialTheme.typography.titleLarge)
+                Text(feedStatus, style = MaterialTheme.typography.bodySmall)
+                activeThreatFeed?.let { feed ->
+                    Text("Active feed: v${feed.version} • ${feed.blockedDomains.size} domains")
+                    Text("Expires: ${feed.expiresAtEpochSeconds} (UTC epoch seconds)", style = MaterialTheme.typography.bodySmall)
+                }
+                Button(
+                    onClick = {
+                        val key = feedPublicKey
+                        if (key != null && !feedUpdating && BuildConfig.THREAT_FEED_URL.isNotBlank()) {
+                            feedUpdating = true
+                            scope.launch {
+                                try {
+                                    val updated = withContext(Dispatchers.IO) {
+                                        feedRepository.update(
+                                            BuildConfig.THREAT_FEED_URL,
+                                            key,
+                                            System.currentTimeMillis() / 1000L
+                                        )
+                                    }
+                                    activeThreatFeed = updated
+                                    feedStatus = "Verified and activated feed v${updated.version} • ${updated.blockedDomains.size} domains."
+                                } catch (t: Exception) {
+                                    feedStatus = "Update did not complete; the new feed was not activated: " +
+                                        (t.message ?: "unknown update error")
+                                } finally {
+                                    feedUpdating = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = feedPublicKey != null && feedConfigurationError == null && !feedUpdating,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (feedUpdating) "Updating signed feed…" else "Update threat intelligence") }
+                if (feedConfigurationError != null) {
+                    Text("Configuration required before online updates can run. The app will not trust a key or feed supplied by the server.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         if (scanning) CircularProgressIndicator()
         error?.let { Text("Scan error: " + it, color = MaterialTheme.colorScheme.error) }
         if (scanned) {
             Text(apps.size.toString() + " apps inspected", style = MaterialTheme.typography.titleMedium)
-            Text("Permission indicators are not proof of malicious behavior.")
+            Text("Scores are based on sensitive permissions declared in each app manifest; they are review indicators, not malware verdicts.")
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(apps, key = { it.packageName }) { app -> AppResultCard(app) }
             }
@@ -103,10 +416,22 @@ private fun AppResultCard(app: InstalledApp) {
                 Text(riskLabel + " • " + app.risk.score + "/100")
             }
             Text(app.packageName, style = MaterialTheme.typography.bodySmall)
-            Text("Version: " + app.versionName + " • " + if (app.isSystemApp) "System" else "User" + " app")
+            Text("Version: " + app.versionName + " • " + (if (app.isSystemApp) "System" else "User") + " app")
             Text("Sensitive permission indicators: " + app.risk.indicators.size)
             app.risk.indicators.take(4).forEach {
                 Text("• " + it, style = MaterialTheme.typography.bodySmall)
+            }
+            if (app.permissionAssessments.isNotEmpty()) {
+                Text("Permission status", style = MaterialTheme.typography.titleSmall)
+                app.permissionAssessments.forEach { assessment ->
+                    val status = when (assessment.grantState) {
+                        PermissionGrantState.GRANTED -> "granted"
+                        PermissionGrantState.NOT_GRANTED -> "not granted"
+                        PermissionGrantState.SPECIAL_ACCESS -> "special access — check Android settings"
+                        PermissionGrantState.UNKNOWN -> "grant status unavailable"
+                    }
+                    Text("• " + assessment.label + ": " + status, style = MaterialTheme.typography.bodySmall)
+                }
             }
             app.signerSha256?.let {
                 Text("Signer SHA-256: " + it.take(24) + "…", style = MaterialTheme.typography.labelSmall)

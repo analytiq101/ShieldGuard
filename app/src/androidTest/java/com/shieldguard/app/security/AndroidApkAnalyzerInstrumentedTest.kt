@@ -1,0 +1,45 @@
+package com.shieldguard.app.security
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class AndroidApkAnalyzerInstrumentedTest {
+
+    @Test
+    fun parsesInstalledTestTargetApkWithoutInstallingOrExecutingIt() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sourceApk = File(context.applicationInfo.sourceDir)
+        val report = AndroidApkAnalyzer(context.packageManager).analyze(sourceApk)
+
+        assertTrue("The installed target APK should be parseable.", report.parsed)
+        assertNotNull(report.packageName)
+        assertFalse(report.packageName.isNullOrBlank())
+        assertTrue("Target SDK should be available.", (report.targetSdk ?: 0) > 0)
+        assertFalse("ShieldGuard opts out of cleartext traffic in its manifest.", report.cleartextTrafficFlagSet)
+        assertFalse("ShieldGuard disables Android backup in its manifest.", report.allowBackup)
+        assertTrue(
+            "At least one signing certificate fingerprint should be reported.",
+            report.signerSha256.isNotEmpty()
+        )
+        assertTrue(
+            "SHA-256 fingerprints should be 64 hexadecimal characters.",
+            report.signerSha256.all { it.matches(Regex("[0-9A-F]{64}")) }
+        )
+    }
+
+    @Test
+    fun rejectsMissingApkFile() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val missing = File(context.cacheDir, "does-not-exist-shieldguard.apk")
+        val report = AndroidApkAnalyzer(context.packageManager).analyze(missing)
+        assertFalse(report.parsed)
+        assertNotNull(report.error)
+    }
+}

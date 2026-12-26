@@ -48,4 +48,30 @@ class AppRiskAnalyzerTest {
         ))
         assertEquals(once.score, twice.score)
     }
+
+    @Test fun runtimePermissionGrantStateIsReportedAccurately() {
+        assertEquals(
+            PermissionGrantState.GRANTED,
+            AppRiskAnalyzer.classifyGrantState("android.permission.CAMERA", true)
+        )
+        assertEquals(
+            PermissionGrantState.NOT_GRANTED,
+            AppRiskAnalyzer.classifyGrantState("android.permission.CAMERA", false)
+        )
+        assertEquals(
+            PermissionGrantState.UNKNOWN,
+            AppRiskAnalyzer.classifyGrantState("android.permission.CAMERA", null)
+        )
+    }
+
+    @Test fun specialAccessIsNotMistakenForRuntimeGrant() {
+        assertEquals(
+            PermissionGrantState.SPECIAL_ACCESS,
+            AppRiskAnalyzer.classifyGrantState("android.permission.SYSTEM_ALERT_WINDOW", true)
+        )
+        assertEquals(
+            PermissionGrantState.SPECIAL_ACCESS,
+            AppRiskAnalyzer.classifyGrantState("android.permission.REQUEST_INSTALL_PACKAGES", false)
+        )
+    }
 }
