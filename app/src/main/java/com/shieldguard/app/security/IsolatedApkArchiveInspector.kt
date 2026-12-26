@@ -18,16 +18,27 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/** Synchronous IO-thread client for the isolated APK parser service. */
+internal data class IsolatedApkInspection(
+    val packageName: String,
+    val versionName: String,
+    val versionCode: Long,
+    val minSdk: Int,
+    val targetSdk: Int,
+    val permissions: List<String>,
+    val signerSha256: String?,
+    val archiveSummary: ApkArchiveSummary
+)
+
+/** Synchronous IO-thread client for isolated APK archive and package metadata parsing. */
 internal object IsolatedApkArchiveInspector {
     private const val TIMEOUT_SECONDS = 25L
 
-    fun inspect(context: Context, apk: File): ApkArchiveSummary {
+    fun inspect(context: Context, apk: File): IsolatedApkInspection {
         val appContext = context.applicationContext
         val descriptor = ParcelFileDescriptor.open(apk, ParcelFileDescriptor.MODE_READ_ONLY)
         val completed = AtomicBoolean(false)
         val latch = CountDownLatch(1)
-        val result = AtomicReference<ApkArchiveSummary?>()
+        val result = AtomicReference<IsolatedApkInspection?>()
         val failure = AtomicReference<String?>()
 
         fun completeError(message: String) {
@@ -42,17 +53,34 @@ internal object IsolatedApkArchiveInspector {
             if (completed.compareAndSet(false, true)) {
                 val data = message.data
                 if (data.getBoolean(ApkArchiveAnalysisService.KEY_SUCCESS)) {
-                    result.set(
-                        ApkArchiveSummary(
-                            entryCount = data.getInt(ApkArchiveAnalysisService.KEY_ENTRY_COUNT),
-                            dexFileCount = data.getInt(ApkArchiveAnalysisService.KEY_DEX_COUNT),
-                            nativeLibraryCount = data.getInt(ApkArchiveAnalysisService.KEY_NATIVE_COUNT),
-                            totalUncompressedBytes = data.getLong(ApkArchiveAnalysisService.KEY_TOTAL_BYTES),
-                            manifestBytes = data.getInt(ApkArchiveAnalysisService.KEY_MANIFEST_BYTES),
-                            dexBytes = data.getLong(ApkArchiveAnalysisService.KEY_DEX_BYTES),
-                            nativeLibraryBytes = data.getLong(ApkArchiveAnalysisService.KEY_NATIVE_BYTES)
+                    val packageName = data.getString(ApkArchiveAnalysisService.KEY_PACKAGE_NAME)
+                    val versionName = data.getString(ApkArchiveAnalysisService.KEY_VERSION_NAME)
+                    val permissions = data.getStringArray(ApkArchiveAnalysisService.KEY_PERMISSIONS)
+                    if (packageName.isNullOrBlank() || versionName == null || permissions == null ||
+                        permissions.size > 512 || permissions.any { it.length > 512 }) {
+                        failure.set("Isolated APK parser returned incomplete or oversized package metadata.")
+                    } else {
+                        result.set(
+                            IsolatedApkInspection(
+                                packageName = packageName,
+                                versionName = versionName,
+                                versionCode = data.getLong(ApkArchiveAnalysisService.KEY_VERSION_CODE),
+                                minSdk = data.getInt(ApkArchiveAnalysisService.KEY_MIN_SDK),
+                                targetSdk = data.getInt(ApkArchiveAnalysisService.KEY_TARGET_SDK),
+                                permissions = permissions.toList(),
+                                signerSha256 = data.getString(ApkArchiveAnalysisService.KEY_SIGNER_SHA256),
+                                archiveSummary = ApkArchiveSummary(
+                                    entryCount = data.getInt(ApkArchiveAnalysisService.KEY_ENTRY_COUNT),
+                                    dexFileCount = data.getInt(ApkArchiveAnalysisService.KEY_DEX_COUNT),
+                                    nativeLibraryCount = data.getInt(ApkArchiveAnalysisService.KEY_NATIVE_COUNT),
+                                    totalUncompressedBytes = data.getLong(ApkArchiveAnalysisService.KEY_TOTAL_BYTES),
+                                    manifestBytes = data.getInt(ApkArchiveAnalysisService.KEY_MANIFEST_BYTES),
+                                    dexBytes = data.getLong(ApkArchiveAnalysisService.KEY_DEX_BYTES),
+                                    nativeLibraryBytes = data.getLong(ApkArchiveAnalysisService.KEY_NATIVE_BYTES)
+                                )
+                            )
                         )
-                    )
+                    })
                 } else {
                     failure.set(data.getString(ApkArchiveAnalysisService.KEY_ERROR) ?: "APK archive preflight failed.")
                 }
