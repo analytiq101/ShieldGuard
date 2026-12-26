@@ -141,4 +141,29 @@ class UrlSafetyAnalyzerTest {
         assertEquals(UrlRisk.NO_LOCAL_WARNING, result.risk)
     }
 
+    @Test fun reservedAndSpecialPurposeIpv4RangesAreHighRisk() {
+        listOf(
+            "0.1.2.3", "100.64.0.1", "192.0.2.1", "198.18.0.1",
+            "198.51.100.1", "203.0.113.1", "224.0.0.1", "240.0.0.1"
+        ).forEach { host ->
+            val result = UrlSafetyAnalyzer.analyze("http://$host/")
+            assertEquals(host, UrlRisk.HIGH_RISK, result.risk)
+            assertTrue(result.findings.any { it.title == "Local or private network destination" })
+        }
+    }
+
+    @Test fun ipv6MulticastAndDocumentationRangesAreHighRisk() {
+        listOf("ff02::1", "2001:db8::1").forEach { host ->
+            val result = UrlSafetyAnalyzer.analyze("http://[$host]/")
+            assertEquals(host, UrlRisk.HIGH_RISK, result.risk)
+            assertTrue(result.findings.any { it.title == "Local or private network destination" })
+        }
+    }
+
+    @Test fun globalUnicastIpv6IsNotMisclassifiedAsPrivate() {
+        val result = UrlSafetyAnalyzer.analyze("https://[2606:4700:4700::1111]/")
+        assertEquals(UrlRisk.REVIEW, result.risk)
+        assertFalse(result.findings.any { it.title == "Local or private network destination" })
+    }
+
 }

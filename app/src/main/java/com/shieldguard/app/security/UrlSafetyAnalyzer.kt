@@ -234,21 +234,38 @@ object UrlSafetyAnalyzer {
             }
             val bytes = address.address
             val first = bytes.firstOrNull()?.toInt()?.and(0xff) ?: return false
+            // Treat non-public special-purpose ranges as sensitive destinations.
+            // IPv4-mapped IPv6 literals are classified by their embedded IPv4 address.
+            if (bytes.size == 4) return isNonPublicIpv4(bytes.map { it.toInt() and 0xff })
             return address.isAnyLocalAddress || address.isLoopbackAddress ||
                 address.isLinkLocalAddress || address.isSiteLocalAddress ||
-                // IPv6 unique-local space (fc00::/7) is private even on runtimes
-                // that do not classify it as site-local.
-                (bytes.size == 16 && (first and 0xfe) == 0xfc)
+                (first and 0xfe) == 0xfc || // IPv6 unique-local fc00::/7
+                first == 0xff || // IPv6 multicast
+                (bytes.size == 16 && first == 0x20 &&
+                    (bytes[1].toInt() and 0xff) == 0x01 &&
+                    (bytes[2].toInt() and 0xff) == 0x0d &&
+                    (bytes[3].toInt() and 0xff) == 0xb8) // documentation 2001:db8::/32
         }
 
         if (!ipv4Pattern.matches(host)) return false
         val octets = host.split('.').mapNotNull { it.toIntOrNull() }
         if (octets.size != 4 || octets.any { it !in 0..255 }) return false
-        val (a, b) = octets
-        return a == 10 || a == 127 || a == 0 ||
+        return isNonPublicIpv4(octets)
+    }
+
+    private fun isNonPublicIpv4(octets: List<Int>): Boolean {
+        if (octets.size != 4 || octets.any { it !in 0..255 }) return true
+        val (a, b, c) = octets
+        return a == 0 || a == 10 || a == 127 || a >= 224 ||
+            (a == 100 && b in 64..127) || // shared address space 100.64.0.0/10
             (a == 169 && b == 254) ||
             (a == 172 && b in 16..31) ||
+            (a == 192 && b == 0) || // protocol assignments 192.0.0.0/24
+            (a == 192 && b == 0 && c == 2) ||
+            (a == 192 && b == 88 && c == 99) ||
             (a == 192 && b == 168) ||
-            (a == 100 && b in 64..127)
+            (a == 198 && b in 18..19) || // benchmarking 198.18.0.0/15
+            (a == 198 && b == 51 && c == 100) ||
+            (a == 203 && b == 0 && c == 113)
     }
 }
