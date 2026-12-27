@@ -3,6 +3,8 @@ package com.shieldguard.app.security
 import java.net.IDN
 import java.net.InetAddress
 import java.net.URI
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import java.util.Locale
 
 enum class UrlRisk { NO_LOCAL_WARNING, REVIEW, HIGH_RISK, INVALID }
@@ -175,6 +177,12 @@ object UrlSafetyAnalyzer {
                 "At least one hostname label combines different writing systems. This can be used in look-alike domains; it is a warning for careful review, not proof that the site is malicious."
             )
         }
+        if (hasExternalRedirectParameter(uri.rawQuery, asciiHost)) {
+            findings += UrlFinding(
+                "External redirect parameter",
+                "A redirect-style query parameter contains a different HTTP(S) destination. Verify the final destination before continuing; this pattern can also be used legitimately."
+            )
+        }
         if (rawHost.length != asciiHost.length && findings.none { it.title == "Internationalized hostname" }) {
             findings += UrlFinding(
                 "Hostname normalization",
@@ -237,6 +245,51 @@ object UrlSafetyAnalyzer {
                 index += Character.charCount(codePoint)
             }
             false
+        }
+    }
+
+    private fun hasExternalRedirectParameter(rawQuery: String?, currentHost: String): Boolean {
+        if (rawQuery.isNullOrBlank()) return false
+        val redirectKeys = setOf(
+            "url", "u", "target", "dest", "destination", "redirect", "redirect_url",
+            "redirect_uri", "return", "return_to", "continue", "next", "out"
+        )
+        return rawQuery.split('&').any { pair ->
+            val separator = pair.indexOf('=')
+            if (separator <= 0 || separator == pair.lastIndex) return@any false
+            val key = try {
+                URLDecoder.decode(pair.substring(0, separator), StandardCharsets.UTF_8.name())
+                    .lowercase(Locale.ROOT)
+            } catch (_: Exception) {
+                return@any false
+            }
+            if (key !in redirectKeys) return@any false
+            val value = try {
+                URLDecoder.decode(pair.substring(separator + 1), StandardCharsets.UTF_8.name())
+            } catch (_: Exception) {
+                return@any false
+            }.trim()
+            if (value.length > 2048 || value.isEmpty()) return@any false
+            val candidate = when {
+                value.startsWith("//") -> "https:$value"
+                else -> value
+            }
+            val destination = try {
+                URI(candidate)
+            } catch (_: Exception) {
+                return@any false
+            }
+            val scheme = destination.scheme?.lowercase(Locale.ROOT)
+            if (scheme !in setOf("http", "https")) return@any false
+            val destinationHost = destination.host ?: return@any false
+            val normalizedDestination = try {
+                IDN.toASCII(destinationHost, IDN.USE_STD3_ASCII_RULES)
+                    .removeSuffix(".")
+                    .lowercase(Locale.ROOT)
+            } catch (_: Exception) {
+                return@any false
+            }
+            normalizedDestination.isNotBlank() && normalizedDestination != currentHost
         }
     }
 

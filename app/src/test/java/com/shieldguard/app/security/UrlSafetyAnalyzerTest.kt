@@ -39,6 +39,28 @@ class UrlSafetyAnalyzerTest {
         assertTrue(result.findings.any { it.title == "Unusual web port" })
     }
 
+    @Test fun externalRedirectParameterIsFlaggedForReview() {
+        val result = UrlSafetyAnalyzer.analyze(
+            "https://portal.example/login?continue=https%3A%2F%2Fevil.example%2Faccount"
+        )
+        assertEquals(UrlRisk.REVIEW, result.risk)
+        assertTrue(result.findings.any { it.title == "External redirect parameter" })
+    }
+
+    @Test fun sameHostRedirectAndOrdinaryQueryAreNotFlagged() {
+        val sameHost = UrlSafetyAnalyzer.analyze(
+            "https://portal.example/login?next=https%3A%2F%2Fportal.example%2Fhome"
+        )
+        val ordinary = UrlSafetyAnalyzer.analyze("https://portal.example/search?q=next")
+        assertFalse(sameHost.findings.any { it.title == "External redirect parameter" })
+        assertFalse(ordinary.findings.any { it.title == "External redirect parameter" })
+    }
+
+    @Test fun schemeRelativeExternalRedirectIsFlagged() {
+        val result = UrlSafetyAnalyzer.analyze("https://portal.example/out?url=%2F%2Fevil.example%2F")
+        assertTrue(result.findings.any { it.title == "External redirect parameter" })
+    }
+
     @Test fun plainHttpRequiresReview() {
         val result = UrlSafetyAnalyzer.analyze("http://example.com")
         assertEquals(UrlRisk.REVIEW, result.risk)
