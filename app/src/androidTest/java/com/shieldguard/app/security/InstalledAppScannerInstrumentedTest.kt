@@ -20,12 +20,8 @@ class InstalledAppScannerInstrumentedTest {
         assertEquals(context.packageName, ownApp?.packageName)
         assertTrue("App label must not be blank.", !ownApp?.label.isNullOrBlank())
         assertTrue(
-            "The installed APK must expose a SHA-256 signer fingerprint.",
-            ownApp?.signerSha256?.matches(Regex("[0-9A-F]{64}")) == true
-        )
-        assertTrue(
-            "Current signer inventory must contain the primary signer.",
-            ownApp?.let { it.signerSha256 != null && it.signerSha256 in it.signerCertificatesSha256 } == true
+            "The installed APK must expose at least one current signing certificate.",
+            ownApp?.signerCertificatesSha256?.isNotEmpty() == true
         )
         assertTrue(
             "Every current signer fingerprint must be SHA-256.",

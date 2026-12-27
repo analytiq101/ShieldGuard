@@ -198,6 +198,9 @@ private fun ShieldGuardHome() {
                         if (!scanning) {
                             scanning = true
                             error = null
+                            // Do not leave a previous inventory visible as if this scan succeeded.
+                            apps = emptyList()
+                            scanned = false
                             scope.launch {
                                 try {
                                     apps = withContext(Dispatchers.IO) { InstalledAppScanner(context).scan() }
