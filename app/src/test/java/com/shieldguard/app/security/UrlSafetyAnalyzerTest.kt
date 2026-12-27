@@ -206,6 +206,47 @@ class UrlSafetyAnalyzerTest {
         }
     }
 
+    @Test fun nonGloballyReachableIpv6SpecialPurposeRangesAreHighRisk() {
+        listOf(
+            "64:ff9b:1::1",
+            "100::1",
+            "100:0:0:1::1",
+            "2001:2::1",
+            "2001:10::1",
+            "2001:db8::1",
+            "3fff::1",
+            "5f00::1"
+        ).forEach { host ->
+            val result = UrlSafetyAnalyzer.analyze("https://[$host]/")
+            assertEquals(host, UrlRisk.HIGH_RISK, result.risk)
+            assertTrue(result.findings.any { it.title == "Local or private network destination" })
+        }
+    }
+
+    @Test fun globallyReachableIpv6ExceptionsAreNotMisclassifiedAsPrivate() {
+        listOf(
+            "2001:1::1",
+            "2001:1::2",
+            "2001:1::3",
+            "2001:3::1",
+            "2001:4:112::1",
+            "2001:20::1",
+            "2001:30::1"
+        ).forEach { host ->
+            val result = UrlSafetyAnalyzer.analyze("https://[$host]/")
+            assertEquals(host, UrlRisk.REVIEW, result.risk)
+            assertFalse(result.findings.any { it.title == "Local or private network destination" })
+        }
+    }
+
+    @Test fun globallyReachableIpv4SpecialPurposeRangesRemainUnflaggedAsPrivate() {
+        listOf("192.31.196.1", "192.52.193.1", "192.175.48.1").forEach { host ->
+            val result = UrlSafetyAnalyzer.analyze("https://$host/")
+            assertEquals(host, UrlRisk.REVIEW, result.risk)
+            assertFalse(result.findings.any { it.title == "Local or private network destination" })
+        }
+    }
+
     @Test fun globalUnicastIpv6IsNotMisclassifiedAsPrivate() {
         val result = UrlSafetyAnalyzer.analyze("https://[2606:4700:4700::1111]/")
         assertEquals(UrlRisk.REVIEW, result.risk)
