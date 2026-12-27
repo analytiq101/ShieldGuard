@@ -133,6 +133,20 @@ class AppRiskAnalyzerTest {
         assertEquals(0, result.score)
     }
 
+    @Test fun newerMediaAndNearbyPermissionsAreRecognized() {
+        listOf("android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO",
+            "android.permission.BLUETOOTH_SCAN", "android.permission.NEARBY_WIFI_DEVICES",
+            "android.permission.MANAGE_EXTERNAL_STORAGE").forEach {
+            assertTrue("Missing risk label for $it", AppRiskAnalyzer.permissionLabel(it) != null)
+        }
+    }
+
+    @Test fun allFilesAccessUsesSpecialAccessAssessment() {
+        assertTrue(AppRiskAnalyzer.isSpecialAccessPermission("android.permission.MANAGE_EXTERNAL_STORAGE"))
+        assertEquals(PermissionGrantState.SPECIAL_ACCESS_UNKNOWN,
+            AppRiskAnalyzer.classifyGrantState("android.permission.MANAGE_EXTERNAL_STORAGE", true))
+    }
+
     @Test fun unknownInstallAccessIsIncludedConservatively() {
         val result = AppRiskAnalyzer.analyzeAssessments(listOf(
             PermissionAssessment("android.permission.REQUEST_INSTALL_PACKAGES", "Install",
