@@ -80,11 +80,8 @@ class ApkSignatureAnalyzer(
         }
     }
 
-    private companion object {
-        const val MAX_ISSUES = 20
-    }
-
     companion object {
         const val DEFAULT_MAX_FILE_BYTES = 512L * 1024L * 1024L
+        private const val MAX_ISSUES = 20
     }
 }
