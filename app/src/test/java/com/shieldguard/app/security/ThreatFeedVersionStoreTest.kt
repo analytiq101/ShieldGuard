@@ -66,6 +66,15 @@ class ThreatFeedVersionStoreTest {
         }
     }
 
+    @Test fun rejectsNonCanonicalMacTextEvenWhenDecoderAcceptsIt() {
+        val records = FakeRecords()
+        val store = ThreatFeedVersionStore(records)
+        store.advanceTo(12L)
+        val canonical = records.mac!!
+        records.mac = canonical.trimEnd('=')
+        assertThrows(IOException::class.java) { store.minimumAcceptedVersion() }
+    }
+
     @Test fun rejectsModifiedAuthenticationMac() {
         val records = FakeRecords()
         val store = ThreatFeedVersionStore(records)

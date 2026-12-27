@@ -55,6 +55,9 @@ class ThreatFeedVersionStore internal constructor(
         } catch (_: IllegalArgumentException) {
             throw IOException("Threat-feed version authentication is malformed.")
         }
+        if (Base64.getEncoder().encodeToString(suppliedMac) != macText) {
+            throw IOException("Threat-feed version authentication is not canonically encoded.")
+        }
         val expectedMac = try {
             records.authenticate(encodeVersion(version))
         } catch (error: Exception) {
