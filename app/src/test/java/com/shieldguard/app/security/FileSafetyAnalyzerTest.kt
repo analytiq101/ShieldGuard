@@ -1,6 +1,7 @@
 package com.shieldguard.app.security
 
 import java.io.ByteArrayInputStream
+import java.io.InputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -15,26 +16,52 @@ class FileSafetyAnalyzerTest {
         assertEquals(64, report.sha256!!.length)
         assertFalse(report.reviewRequired)
     }
+
     @Test fun flagsExtensionContentMismatch() {
         val report = FileSafetyAnalyzer().analyze(ByteArrayInputStream(byteArrayOf(0x4d, 0x5a, 1, 2)), "invoice.pdf")
         assertTrue(report.reviewRequired)
         assertTrue(report.findings.any { it.title == "File extension and content disagree" })
     }
+
     @Test fun flagsDisguisedExecutableDoubleExtension() {
         val report = FileSafetyAnalyzer().analyze(ByteArrayInputStream(byteArrayOf(0x4d, 0x5a, 1)), "invoice.pdf.exe")
         assertTrue(report.findings.any { it.title == "Potentially disguised double extension" })
         assertTrue(report.findings.any { it.title == "Executable or installable file" })
+        assertTrue(report.findings.any { it.title == "Executable content detected" })
     }
+
+    @Test fun detectsExecutableContentEvenWhenFilenameLooksHarmless() {
+        val report = FileSafetyAnalyzer().analyze(ByteArrayInputStream(byteArrayOf(0x7f, 0x45, 0x4c, 0x46)), "holiday-photo.dat")
+        assertEquals("ELF executable", report.detectedType)
+        assertTrue(report.findings.any { it.title == "Executable content detected" })
+    }
+
+    @Test fun flagsHtmlAndSvgAsActiveContent() {
+        val html = FileSafetyAnalyzer().analyze(ByteArrayInputStream("<!doctype html><script>x</script>".toByteArray()), "page.html")
+        val svg = FileSafetyAnalyzer().analyze(ByteArrayInputStream("<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg'/>".toByteArray()), "image.svg")
+        assertTrue(html.findings.any { it.title == "Active web or script content" })
+        assertTrue(svg.findings.any { it.title == "Active web or script content" })
+    }
+
     @Test fun recognizesZipWithoutExtractingIt() {
         val report = FileSafetyAnalyzer().analyze(ByteArrayInputStream(byteArrayOf(0x50, 0x4b, 0x03, 0x04)), "backup.zip")
         assertEquals("ZIP archive", report.detectedType)
         assertTrue(report.findings.any { it.title == "Archive contents not expanded" })
     }
+
     @Test fun unknownFormatsAreNotDeclaredSafe() {
         val report = FileSafetyAnalyzer().analyze(ByteArrayInputStream("unrecognized data".toByteArray()), "data.bin")
         assertEquals("Unknown", report.detectedType)
         assertTrue(report.findings.any { it.title == "Unknown file format" })
     }
+
+    @Test fun supportsMaximumLongLimitWithoutOverflow() {
+        val report = FileSafetyAnalyzer(maxFileBytes = Long.MAX_VALUE)
+            .analyze(ByteArrayInputStream(byteArrayOf(1)), "data.bin")
+        assertTrue(report.readable)
+        assertEquals(1L, report.sizeBytes)
+    }
+
     @Test fun rejectsEmptyAndOversizedFiles() {
         val empty = FileSafetyAnalyzer().analyze(ByteArrayInputStream(byteArrayOf()), "empty.pdf")
         assertFalse(empty.readable)
@@ -42,8 +69,20 @@ class FileSafetyAnalyzerTest {
         val oversized = FileSafetyAnalyzer(maxFileBytes = 4).analyze(ByteArrayInputStream(ByteArray(5) { 1 }), "large.bin")
         assertFalse(oversized.readable)
         assertTrue(oversized.error!!.contains("limit"))
-        assertTrue(oversized.sizeBytes <= 5)
+        assertTrue(oversized.sizeBytes <= 4)
     }
+
+    @Test fun zeroLengthReadsCannotCauseAnInfiniteLoop() {
+        val stream = object : InputStream() {
+            private var sent = false
+            override fun read(): Int = if (sent) -1 else { sent = true; 0x50 }
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int = 0
+        }
+        val report = FileSafetyAnalyzer().analyze(stream, "data.bin")
+        assertTrue(report.readable)
+        assertEquals(1L, report.sizeBytes)
+    }
+
     @Test fun rejectsNonPositiveLimit() {
         assertThrows(IllegalArgumentException::class.java) { FileSafetyAnalyzer(maxFileBytes = 0) }
     }

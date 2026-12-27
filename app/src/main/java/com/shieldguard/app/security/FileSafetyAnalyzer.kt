@@ -14,7 +14,8 @@ data class FileSafetyReport(
     val reviewRequired: Boolean get() = findings.any { it.severity != FileFindingSeverity.INFO }
 }
 
-/** Bounded local file triage. Never extracts archives, executes content, or uploads data.
+/**
+ * Bounded local file triage. Never extracts archives, executes content, or uploads data.
  * Signatures and names are indicators, not malware detection or proof of safety.
  * The caller owns and must close the supplied InputStream.
  */
@@ -29,12 +30,27 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
         var total = 0L
         try {
             while (true) {
-                val requested = minOf(buffer.size.toLong(), maxFileBytes - total + 1L).toInt()
-                val count = input.read(buffer, 0, requested)
+                // Read at most the remaining allowance. Once exactly at the limit,
+                // request one byte solely to distinguish an exact-size file from an oversized one.
+                val remaining = maxFileBytes - total
+                val requested = if (remaining == 0L) 1 else minOf(buffer.size.toLong(), remaining).toInt()
+                var count = input.read(buffer, 0, requested)
                 if (count < 0) break
-                if (count == 0) continue
-                total += count
-                if (total > maxFileBytes) return failed(fileName, total, "File exceeds the configured inspection limit.")
+                if (count == 0) {
+                    // Defensive progress path for unusual streams that return zero for a
+                    // non-empty read request; prevents a malicious/custom stream spinning forever.
+                    val single = input.read()
+                    if (single < 0) break
+                    if (remaining == 0L) {
+                        return failed(fileName, total, "File exceeds the configured inspection limit.")
+                    }
+                    buffer[0] = single.toByte()
+                    count = 1
+                }
+                if (remaining == 0L || count.toLong() > remaining) {
+                    return failed(fileName, total, "File exceeds the configured inspection limit.")
+                }
+                total += count.toLong()
                 digest.update(buffer, 0, count)
                 val copied = minOf(count, prefix.size - prefixSize)
                 if (copied > 0) {
@@ -54,6 +70,14 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
             findings += FileSafetyFinding(FileFindingSeverity.REVIEW, "Executable or installable file",
                 "The filename uses the .$extension extension. Only open or install it when expected and trusted.")
         }
+        if (detected in EXECUTABLE_TYPES) {
+            findings += FileSafetyFinding(FileFindingSeverity.REVIEW, "Executable content detected",
+                "The file signature identifies $detected content, regardless of its filename. Do not run or install it unless expected and trusted.")
+        }
+        if (detected == "HTML document" || detected == "SVG document" || detected == "Script file") {
+            findings += FileSafetyFinding(FileFindingSeverity.REVIEW, "Active web or script content",
+                "$detected content can contain executable instructions or redirects when opened by a capable application. Review its source before opening.")
+        }
         val expected = EXTENSION_TYPES[extension]
         if (expected != null && detected != expected) {
             findings += FileSafetyFinding(FileFindingSeverity.HIGH, "File extension and content disagree",
@@ -66,7 +90,7 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
             findings += FileSafetyFinding(FileFindingSeverity.HIGH, "Potentially disguised double extension",
                 "The filename combines a familiar document or media extension with an executable/package extension.")
         }
-        if (detected == "ZIP archive") {
+        if (detected in ARCHIVE_TYPES) {
             findings += FileSafetyFinding(FileFindingSeverity.INFO, "Archive contents not expanded",
                 "The archive was identified by its header only. Its entries were not extracted or recursively inspected.")
         }
@@ -92,6 +116,8 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
             bytes.size >= values.size && values.indices.all { (bytes[it].toInt() and 0xff) == values[it] }
         fun ascii(offset: Int, value: String): Boolean =
             bytes.size >= offset + value.length && value.indices.all { bytes[offset + it].toInt().toChar() == value[it] }
+        val textPrefix = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
+        val normalizedPrefix = textPrefix.lowercase(Locale.ROOT)
         return when {
             starts(0x7f, 0x45, 0x4c, 0x46) -> "ELF executable"
             starts(0x4d, 0x5a) -> "Windows executable"
@@ -107,9 +133,11 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
             starts(0x1f, 0x8b) -> "GZIP archive"
             ascii(0, "Rar!") -> "RAR archive"
             starts(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c) -> "7-Zip archive"
-            bytes.toString(Charsets.UTF_8).trimStart().let {
-                it.startsWith("<!doctype html", true) || it.startsWith("<html", true)
-            } -> "HTML document"
+            normalizedPrefix.startsWith("{\\rtf") -> "RTF document"
+            normalizedPrefix.startsWith("<!doctype html") || normalizedPrefix.startsWith("<html") -> "HTML document"
+            normalizedPrefix.startsWith("<svg") ||
+                (normalizedPrefix.startsWith("<?xml") && normalizedPrefix.contains("<svg")) -> "SVG document"
+            normalizedPrefix.startsWith("#!") -> "Script file"
             else -> "Unknown"
         }
     }
@@ -117,17 +145,19 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
     companion object {
         const val DEFAULT_MAX_FILE_BYTES = 128L * 1024L * 1024L
         private const val BUFFER_BYTES = 16 * 1024
-        private const val PREFIX_BYTES = 64
+        private const val PREFIX_BYTES = 4096
+        private val EXECUTABLE_TYPES = setOf("ELF executable", "Windows executable", "Dalvik executable", "Script file")
+        private val ARCHIVE_TYPES = setOf("ZIP archive", "GZIP archive", "RAR archive", "7-Zip archive")
         private val EXECUTABLE_EXTENSIONS = setOf("apk", "dex", "jar", "exe", "dll", "so", "elf", "bin", "sh", "bash", "bat", "cmd", "ps1", "msi", "scr", "com", "vbs")
         private val DISGUISE_EXTENSIONS = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "mp4", "mp3", "txt")
         private val EXTENSION_TYPES = mapOf(
-            "pdf" to "PDF document", "png" to "PNG image", "jpg" to "JPEG image", "jpeg" to "JPEG image",
+            "pdf" to "PDF document", "rtf" to "RTF document", "png" to "PNG image", "jpg" to "JPEG image", "jpeg" to "JPEG image",
             "gif" to "GIF image", "webp" to "WebP image", "mp4" to "MP4 media",
             "apk" to "ZIP archive", "zip" to "ZIP archive", "jar" to "ZIP archive",
             "docx" to "ZIP archive", "xlsx" to "ZIP archive", "pptx" to "ZIP archive",
             "exe" to "Windows executable", "dll" to "Windows executable", "so" to "ELF executable",
             "dex" to "Dalvik executable", "html" to "HTML document", "htm" to "HTML document",
-            "gz" to "GZIP archive", "rar" to "RAR archive", "7z" to "7-Zip archive"
+            "svg" to "SVG document", "gz" to "GZIP archive", "rar" to "RAR archive", "7z" to "7-Zip archive"
         )
     }
 }
