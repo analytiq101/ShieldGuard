@@ -15,7 +15,7 @@ fun buildConfigString(value: String): String =
 android {
     namespace = "com.shieldguard.app"
     compileSdk = 37
-    compileSdkMinor = 1
+    compileSdkMinor = 2
     defaultConfig {
         applicationId = "com.shieldguard.app"
         minSdk = 26
@@ -59,7 +59,7 @@ tasks.named<org.cyclonedx.gradle.CyclonedxDirectTask>("cyclonedxDirectBom") {
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.compose.material3:material3")
     implementation("com.android.tools.build:apksig:9.5.3")
     implementation("androidx.compose.ui:ui")
