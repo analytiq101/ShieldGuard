@@ -591,6 +591,7 @@ private fun ShieldGuardHome() {
 
 @Composable
 private fun AppResultCard(app: InstalledApp) {
+    val context = LocalContext.current
     val riskLabel = when (app.risk.level) {
         RiskLevel.LOW -> "LOW"
         RiskLevel.MODERATE -> "REVIEW"
