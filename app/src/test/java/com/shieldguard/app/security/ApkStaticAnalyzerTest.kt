@@ -123,6 +123,56 @@ class ApkStaticAnalyzerTest {
         } finally { file.delete() }
     }
 
+    @Test fun flagsParentTraversalComponentAtEndOfEntryPath() {
+        val file = apk(
+            "AndroidManifest.xml" to byteArrayOf(1),
+            "classes.dex" to byteArrayOf(2),
+            "assets/cache/.." to byteArrayOf(3)
+        )
+        try {
+            val report = ApkStaticAnalyzer().analyze(file)
+            assertTrue(report.findings.any { it.title == "Unsafe archive entry paths" })
+        } finally { file.delete() }
+    }
+
+    @Test fun flagsDrivePrefixedArchiveEntryPaths() {
+        val file = apk(
+            "AndroidManifest.xml" to byteArrayOf(1),
+            "classes.dex" to byteArrayOf(2),
+            "C:/payload.bin" to byteArrayOf(3)
+        )
+        try {
+            val report = ApkStaticAnalyzer().analyze(file)
+            assertTrue(report.findings.any { it.title == "Unsafe archive entry paths" })
+        } finally { file.delete() }
+    }
+
+    @Test fun flagsExcessivelyLongArchiveEntryNames() {
+        val longName = "assets/" + "a".repeat(ApkStaticAnalyzer.MAX_ENTRY_NAME_CHARS)
+        val file = apk(
+            "AndroidManifest.xml" to byteArrayOf(1),
+            "classes.dex" to byteArrayOf(2),
+            longName to byteArrayOf(3)
+        )
+        try {
+            val report = ApkStaticAnalyzer().analyze(file)
+            assertTrue(report.isReadableArchive)
+            assertTrue(report.findings.any { it.title == "Excessively long archive entry names" })
+        } finally { file.delete() }
+    }
+
+    @Test fun rejectsArchiveWhenTotalEntryNameMetadataBudgetIsExceeded() {
+        val entries = (0 until 270).map { index ->
+            ("assets/" + index + "-" + "x".repeat(4_000)) to byteArrayOf(1)
+        }.toTypedArray()
+        val file = apk(*entries)
+        try {
+            val report = ApkStaticAnalyzer().analyze(file)
+            assertFalse(report.isReadableArchive)
+            assertTrue(report.error!!.contains("metadata"))
+        } finally { file.delete() }
+    }
+
     @Test fun rejectsNonPositiveInspectionLimits() {
         assertThrows(IllegalArgumentException::class.java) {
             ApkStaticAnalyzer(maxFileBytes = 0)

@@ -49,12 +49,14 @@ class ApkStaticAnalyzer(
             ZipFile(file).use { zip ->
                 val entries = zip.entries()
                 var count = 0
+                var totalEntryNameChars = 0L
                 var manifest = false
                 var dexCount = 0
                 var nativeCount = 0
                 var suspiciousExecutableCount = 0
                 var duplicateEntryCount = 0
                 var unsafeEntryPathCount = 0
+                var oversizedEntryNameCount = 0
                 var nestedApkCount = 0
                 var oversizedEntries = 0
                 var extremeCompression = 0
@@ -66,8 +68,16 @@ class ApkStaticAnalyzer(
                         return failed(file, size, "Archive contains too many entries; inspection stopped safely.")
                     }
                     val name = entry.name
-                    if (!names.add(name)) duplicateEntryCount++
-                    if (name.startsWith("/") || name.contains("../") || name == ".." || name.any { it == 92.toChar() || it == 0.toChar() }) unsafeEntryPathCount++
+                    totalEntryNameChars += name.length.toLong()
+                    if (totalEntryNameChars > MAX_TOTAL_ENTRY_NAME_CHARS) {
+                        return failed(file, size, "Archive entry-name metadata exceeds the safe inspection budget.")
+                    }
+                    if (name.length > MAX_ENTRY_NAME_CHARS) {
+                        oversizedEntryNameCount++
+                    } else if (!names.add(name)) {
+                        duplicateEntryCount++
+                    }
+                    if (hasUnsafeEntryPath(name)) unsafeEntryPathCount++
                     if (name.endsWith(".apk", ignoreCase = true)) nestedApkCount++
                     if (name == "AndroidManifest.xml") manifest = true
                     if (name.matches(Regex("classes(\\d+)?\\.dex"))) dexCount++
@@ -105,7 +115,11 @@ class ApkStaticAnalyzer(
                 )
                 if (unsafeEntryPathCount > 0) findings += ApkFinding(
                     ApkFindingSeverity.HIGH, "Unsafe archive entry paths",
-                    "$unsafeEntryPathCount entries contain absolute, parent-traversal, backslash, or NUL path components."
+                    "$unsafeEntryPathCount entries contain absolute, drive-prefixed, parent-traversal, backslash, or NUL path components."
+                )
+                if (oversizedEntryNameCount > 0) findings += ApkFinding(
+                    ApkFindingSeverity.HIGH, "Excessively long archive entry names",
+                    "$oversizedEntryNameCount entries exceed the safe per-name metadata limit."
                 )
                 if (nestedApkCount > 0) findings += ApkFinding(
                     ApkFindingSeverity.REVIEW, "Nested APK payloads",
@@ -140,6 +154,14 @@ class ApkStaticAnalyzer(
         }
     }
 
+    private fun hasUnsafeEntryPath(name: String): Boolean {
+        if (name.startsWith("/") || name.startsWith("\\\\") ||
+            name.any { it == 92.toChar() || it == 0.toChar() } ||
+            name.matches(Regex("^[A-Za-z]:.*"))
+        ) return true
+        return name.split('/').any { it == ".." }
+    }
+
     private fun failed(file: File, size: Long, message: String) = ApkStaticReport(
         fileName = file.name,
         fileSizeBytes = size,
@@ -156,5 +178,7 @@ class ApkStaticAnalyzer(
         const val DEFAULT_MAX_FILE_BYTES = 512L * 1024L * 1024L
         const val DEFAULT_MAX_ENTRIES = 20_000
         const val DEFAULT_MAX_ENTRY_BYTES = 128L * 1024L * 1024L
+        const val MAX_ENTRY_NAME_CHARS = 4_096
+        const val MAX_TOTAL_ENTRY_NAME_CHARS = 1_048_576L
     }
 }
