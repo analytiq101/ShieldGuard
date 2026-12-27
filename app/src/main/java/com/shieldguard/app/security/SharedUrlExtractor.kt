@@ -6,7 +6,7 @@ package com.shieldguard.app.security
  */
 object SharedUrlExtractor {
     const val MAX_SHARED_TEXT_LENGTH = 8192
-    private const val MAX_URL_LENGTH = 4096
+    const val MAX_URL_LENGTH = 4096
     private val linkPattern = Regex("(?i)(?<![A-Za-z0-9+.-])(?:https?://|www\\.)[^\\s<>\\\"']+")
 
     fun extract(sharedText: String?): String? {
