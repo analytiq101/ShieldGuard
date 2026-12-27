@@ -75,11 +75,11 @@ object ThreatFeedVerifier {
             require(line.isNotEmpty() && line.length <= 253) { "Feed contains an empty or oversized line." }
             when {
                 line.startsWith("version=") && !seenDomainSection && version == null ->
-                    version = line.substringAfter('=').toLongOrNull()
+                    version = parseCanonicalLong(line.substringAfter('='), "version")
                 line.startsWith("generated_at=") && !seenDomainSection && generatedAt == null ->
-                    generatedAt = line.substringAfter('=').toLongOrNull()
+                    generatedAt = parseCanonicalLong(line.substringAfter('='), "generation time")
                 line.startsWith("expires_at=") && !seenDomainSection && expiresAt == null ->
-                    expiresAt = line.substringAfter('=').toLongOrNull()
+                    expiresAt = parseCanonicalLong(line.substringAfter('='), "expiry time")
                 line.startsWith("domain=") -> {
                     seenDomainSection = true
                     val domain = normalizeDomain(line.substringAfter('='))
@@ -117,6 +117,13 @@ object ThreatFeedVerifier {
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(payload)
             .joinToString("") { "%02x".format(it) }
         return VerifiedThreatFeed(acceptedVersion, issued, expiry, domains, digest)
+    }
+
+    private fun parseCanonicalLong(value: String, field: String): Long {
+        val parsed = value.toLongOrNull()
+            ?: throw IllegalArgumentException("Feed $field is malformed.")
+        require(value == parsed.toString()) { "Feed $field is not canonically encoded." }
+        return parsed
     }
 
     internal fun normalizeDomain(input: String): String? {

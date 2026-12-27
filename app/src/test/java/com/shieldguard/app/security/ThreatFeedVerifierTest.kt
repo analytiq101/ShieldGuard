@@ -69,6 +69,21 @@ class ThreatFeedVerifierTest {
         assertRejected { verify(payload(generated = Long.MIN_VALUE + 1, expires = now + 86_400)) }
     }
 
+    @Test fun rejectsNonCanonicalNumericMetadata() {
+        val canonical = payload()
+        val cases = listOf(
+            "version=4" to "version=04",
+            "version=4" to "version=+4",
+            "generated_at=${now - 60}" to "generated_at=+${now - 60}",
+            "expires_at=${now + 86_400}" to "expires_at=0${now + 86_400}"
+        )
+        cases.forEach { (original, altered) ->
+            val changed = canonical.toString(Charsets.UTF_8)
+                .replace(original, altered).toByteArray(Charsets.UTF_8)
+            assertRejected { verify(changed) }
+        }
+    }
+
     @Test fun rejectsNumericAndLocalDomainIndicators() {
         assertRejected { verify(payload(domains = listOf("192.0.2.1"))) }
         assertRejected { verify(payload(domains = listOf("127.1"))) }
