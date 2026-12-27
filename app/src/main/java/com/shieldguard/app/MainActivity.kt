@@ -31,6 +31,7 @@ import com.shieldguard.app.security.InstalledApp
 import com.shieldguard.app.security.DevicePostureAnalyzer
 import com.shieldguard.app.security.DevicePostureReport
 import com.shieldguard.app.security.InstalledAppScanner
+import com.shieldguard.app.security.InstalledAppScanSummary
 import com.shieldguard.app.security.ApkStagingCleanup
 import com.shieldguard.app.security.ApkStaticAnalyzer
 import com.shieldguard.app.security.ApkStaticReport
@@ -102,6 +103,7 @@ private fun ShieldGuardHome() {
     var feedStatus by remember { mutableStateOf("Checking signed threat-feed cache…") }
     var feedUpdating by remember { mutableStateOf(false) }
     var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
+    var appScanSummary by remember { mutableStateOf<InstalledAppScanSummary?>(null) }
     var scanning by remember { mutableStateOf(false) }
     var scanned by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -290,11 +292,13 @@ private fun ShieldGuardHome() {
                             error = null
                             // Do not leave a previous inventory visible as if this scan succeeded.
                             apps = emptyList()
+                            appScanSummary = null
                             scanned = false
                             scope.launch {
                                 try {
                                     val result = withContext(Dispatchers.IO) { InstalledAppScanner(context).scan() }
                                     apps = result
+                                    appScanSummary = InstalledAppScanSummary.from(result)
                                     scanned = true
                                     val high = result.count { it.risk.level == RiskLevel.HIGH }
                                     val review = result.count { it.risk.level == RiskLevel.MODERATE }
@@ -576,6 +580,20 @@ private fun ShieldGuardHome() {
         error?.let { Text("Scan error: " + it, color = MaterialTheme.colorScheme.error) }
         if (scanned) {
             Text(apps.size.toString() + " apps inspected", style = MaterialTheme.typography.titleMedium)
+            appScanSummary?.let { summary ->
+                Text(
+                    "Completed: " + DateFormat.getDateTimeInstance().format(Date(summary.completedAtEpochMillis)),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    "Android returned ${summary.packageCount} packages • signer metadata unavailable: ${summary.signerMetadataUnavailableCount} • accessibility status unavailable: ${summary.accessibilityStatusUnavailableCount} • special-access status unknown: ${summary.specialAccessStatusUnknownCount}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    "These counts describe metadata visibility, not malicious apps. Android may withhold some fields or package visibility.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             Text("Scores include granted runtime permissions and conservatively include unknown or special-access capabilities; denied runtime permissions are excluded. Scores are review indicators, not malware verdicts.")
             LazyColumn(
                 modifier = Modifier.heightIn(max = 360.dp),
