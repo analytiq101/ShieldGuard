@@ -92,7 +92,7 @@ class InstalledAppScanner(private val context: Context) {
             "android.permission.SYSTEM_ALERT_WINDOW" -> AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW
             "android.permission.REQUEST_INSTALL_PACKAGES" -> "android:request_install_packages"
             "android.permission.MANAGE_EXTERNAL_STORAGE" ->
-                if (Build.VERSION.SDK_INT >= 30) AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE
+                if (Build.VERSION.SDK_INT >= 30) "android:manage_external_storage"
                 else return PermissionGrantState.SPECIAL_ACCESS_UNKNOWN
             else -> return PermissionGrantState.SPECIAL_ACCESS_UNKNOWN
         }

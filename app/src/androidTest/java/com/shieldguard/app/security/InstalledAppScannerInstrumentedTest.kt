@@ -23,6 +23,18 @@ class InstalledAppScannerInstrumentedTest {
             "The installed APK must expose a SHA-256 signer fingerprint.",
             ownApp?.signerSha256?.matches(Regex("[0-9A-F]{64}")) == true
         )
+        assertTrue(
+            "Current signer inventory must contain the primary signer.",
+            ownApp?.signerSha256 in ownApp?.signerCertificatesSha256.orEmpty()
+        )
+        assertTrue(
+            "Every current signer fingerprint must be SHA-256.",
+            ownApp?.signerCertificatesSha256.orEmpty().all { it.matches(Regex("[0-9A-F]{64}")) }
+        )
+        assertTrue(
+            "Every signing-history fingerprint must be SHA-256.",
+            ownApp?.signerHistorySha256.orEmpty().all { it.matches(Regex("[0-9A-F]{64}")) }
+        )
     }
 
     @Test

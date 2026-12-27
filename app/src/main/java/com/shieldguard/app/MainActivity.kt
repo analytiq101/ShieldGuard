@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shieldguard.app.security.InstalledApp
 import com.shieldguard.app.security.InstalledAppScanner
+import com.shieldguard.app.security.ApkStagingCleanup
 import com.shieldguard.app.security.ApkStaticAnalyzer
 import com.shieldguard.app.security.ApkStaticReport
 import com.shieldguard.app.security.ApkFindingSeverity
@@ -98,6 +99,10 @@ private fun ShieldGuardHome() {
     var apkSignerConsistency by remember { mutableStateOf<ApkSignerConsistency?>(null) }
     var apkScanning by remember { mutableStateOf(false) }
     var apkError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { ApkStagingCleanup.cleanup(context.cacheDir) }
+    }
 
     LaunchedEffect(feedPublicKey, feedConfigurationError) {
         if (feedConfigurationError != null || feedPublicKey == null) {
@@ -436,8 +441,17 @@ private fun AppResultCard(app: InstalledApp) {
                     Text("• " + assessment.label + ": " + status, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            app.signerSha256?.let {
-                Text("Signer SHA-256: " + it.take(24) + "…", style = MaterialTheme.typography.labelSmall)
+            if (app.signerCertificatesSha256.isNotEmpty()) {
+                Text("Current signing certificate SHA-256", style = MaterialTheme.typography.titleSmall)
+                app.signerCertificatesSha256.forEachIndexed { index, fingerprint ->
+                    Text("Signer ${index + 1}: $fingerprint", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (app.signerHistorySha256.isNotEmpty()) {
+                Text("Signing certificate rotation history", style = MaterialTheme.typography.titleSmall)
+                app.signerHistorySha256.forEachIndexed { index, fingerprint ->
+                    Text("Historical signer ${index + 1}: $fingerprint", style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
     }

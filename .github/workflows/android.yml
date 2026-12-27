@@ -76,7 +76,7 @@ jobs:
       - name: Run tests, lint and all build variants
         run: |
           gradle --no-daemon --warning-mode all \
-            testOfflineDebugUnitTest \
+            testOfflineDebugUnitTest testHybridDebugUnitTest \
             lintOfflineRelease lintHybridRelease \
             assembleOfflineDebug assembleHybridDebug \
             assembleOfflineRelease assembleHybridRelease \
