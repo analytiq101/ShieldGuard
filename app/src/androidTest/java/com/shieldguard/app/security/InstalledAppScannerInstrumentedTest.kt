@@ -25,7 +25,7 @@ class InstalledAppScannerInstrumentedTest {
         )
         assertTrue(
             "Current signer inventory must contain the primary signer.",
-            ownApp?.signerSha256 in ownApp?.signerCertificatesSha256.orEmpty()
+            ownApp?.let { it.signerSha256 != null && it.signerSha256 in it.signerCertificatesSha256 } == true
         )
         assertTrue(
             "Every current signer fingerprint must be SHA-256.",
