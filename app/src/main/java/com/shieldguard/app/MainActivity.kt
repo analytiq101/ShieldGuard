@@ -1,6 +1,7 @@
 package com.shieldguard.app
 
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
@@ -34,6 +35,9 @@ import com.shieldguard.app.security.AndroidApkAnalyzer
 import com.shieldguard.app.security.ApkManifestReport
 import com.shieldguard.app.security.ApkSignatureAnalyzer
 import com.shieldguard.app.security.ApkSignatureReport
+import com.shieldguard.app.security.FileSafetyAnalyzer
+import com.shieldguard.app.security.FileSafetyReport
+import com.shieldguard.app.security.FileFindingSeverity
 import com.shieldguard.app.security.ApkSignerConsistency
 import com.shieldguard.app.security.ApkSignerConsistencyAnalyzer
 import com.shieldguard.app.security.PermissionGrantState
@@ -103,6 +107,9 @@ private fun ShieldGuardHome() {
     var apkSignerConsistency by remember { mutableStateOf<ApkSignerConsistency?>(null) }
     var apkScanning by remember { mutableStateOf(false) }
     var apkError by remember { mutableStateOf<String?>(null) }
+    var fileReport by remember { mutableStateOf<FileSafetyReport?>(null) }
+    var fileScanning by remember { mutableStateOf(false) }
+    var fileError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { ApkStagingCleanup.cleanup(context.cacheDir) }
@@ -180,6 +187,27 @@ private fun ShieldGuardHome() {
                     stagedFile?.delete()
                     apkScanning = false
                 }
+            }
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null && !fileScanning) {
+            fileScanning = true
+            fileError = null
+            fileReport = null
+            scope.launch {
+                try {
+                    fileReport = withContext(Dispatchers.IO) {
+                        val displayName = context.contentResolver.query(
+                            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: "selected file"
+                        val stream = context.contentResolver.openInputStream(uri) ?: error("Unable to open the selected file.")
+                        stream.use { FileSafetyAnalyzer().analyze(it, displayName) }
+                    }
+                } catch (t: Exception) {
+                    fileError = t.message ?: "Unable to inspect the selected file."
+                } finally { fileScanning = false }
             }
         }
     }
@@ -336,6 +364,30 @@ private fun ShieldGuardHome() {
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Text("Inspection combines archive structure, Android manifest metadata, signer fingerprints, and cryptographic signature verification. A valid signature proves integrity under its signing key, not publisher identity or safety.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Downloaded-file safety check", style = MaterialTheme.typography.titleLarge)
+                Text("Select a downloaded file or document for bounded, local signature and filename checks. The file is streamed, not uploaded or executed.")
+                Button(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !fileScanning, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (fileScanning) "Inspecting file…" else "Choose file to inspect")
+                }
+                fileError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                fileReport?.let { report ->
+                    Text(report.fileName, style = MaterialTheme.typography.titleMedium)
+                    Text(if (report.readable) "Inspected • ${report.sizeBytes} bytes • ${report.detectedType}" else "Inspection incomplete")
+                    report.sha256?.let { Text("SHA-256: $it", style = MaterialTheme.typography.bodySmall) }
+                    report.findings.forEach { finding ->
+                        val label = when (finding.severity) {
+                            FileFindingSeverity.INFO -> "INFO"
+                            FileFindingSeverity.REVIEW -> "REVIEW"
+                            FileFindingSeverity.HIGH -> "HIGH"
+                        }
+                        Text("$label • ${finding.title}: ${finding.detail}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Text("This is basic file triage, not antivirus scanning. Archives are not extracted; unknown or unflagged files are not guaranteed safe.", style = MaterialTheme.typography.bodySmall)
             }
         }
         Card {
