@@ -1,11 +1,11 @@
-# ShieldGuard signed threat-feed release configuration
+# MalwareMoat signed threat-feed release configuration
 
 The hybrid variant can update its signed threat feed only when the release build
 supplies both configuration values:
 
 - Gradle property `shieldguardThreatFeedUrl` or environment variable
   `SHIELDGUARD_THREAT_FEED_URL`: a public-domain HTTPS endpoint serving the
-  ShieldGuard v1 feed body and its detached signature in the
+  MalwareMoat v1 feed body and its detached signature in the
   `X-ShieldGuard-Signature` response header.
 - Gradle property `shieldguardThreatFeedPublicKey` or environment variable
   `SHIELDGUARD_THREAT_FEED_PUBLIC_KEY`: Base64-encoded X.509 EC public key

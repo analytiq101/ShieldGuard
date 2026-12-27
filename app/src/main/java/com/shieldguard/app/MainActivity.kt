@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    ShieldGuardHome(
+                    MalwareMoatHome(
                         sharedText = pendingSharedText,
                         onSharedTextConsumed = { pendingSharedText = null }
                     )
@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ShieldGuardHome(
+private fun MalwareMoatHome(
     sharedText: String?,
     onSharedTextConsumed: () -> Unit
 ) {
@@ -175,7 +175,7 @@ private fun ShieldGuardHome(
                 UrlRisk.NO_LOCAL_WARNING -> "LOW"
             }
             recordHistory("URL", verdict, assessment.host ?: "Shared address could not be parsed")
-            sharedLinkMessage = "Shared link checked locally. Review the result below; ShieldGuard did not open it."
+            sharedLinkMessage = "Shared link checked locally. Review the result below; MalwareMoat did not open it."
         }
         onSharedTextConsumed()
     }
@@ -308,7 +308,7 @@ private fun ShieldGuardHome(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("ShieldGuard", style = MaterialTheme.typography.headlineLarge)
+        Text("MalwareMoat", style = MaterialTheme.typography.headlineLarge)
         Text("Private, on-device security checks", style = MaterialTheme.typography.titleMedium)
 
         // Shared links arrive while the activity is at the top of the screen.

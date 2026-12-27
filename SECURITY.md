@@ -1,7 +1,7 @@
 # Security Policy
 
 ## Scope
-ShieldGuard is an early-stage Android security toolkit. The initial release is a local installed-app permission advisor, not an antivirus engine or malware verdict service.
+MalwareMoat is an early-stage Android security toolkit. The initial release is a local installed-app permission advisor, not an antivirus engine or malware verdict service.
 
 ## Reporting
 Do not publish exploitable vulnerabilities or private data in public issues. Use GitHub private vulnerability reporting when available, or contact the repository maintainer privately.

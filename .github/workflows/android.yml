@@ -1,4 +1,4 @@
-name: ShieldGuard Android CI
+name: MalwareMoat Android CI
 
 on:
   push:
@@ -17,7 +17,7 @@ permissions:
   security-events: write
 
 concurrency:
-  group: shieldguard-android-${{ github.ref }}
+  group: malwaremoat-android-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -113,14 +113,14 @@ jobs:
         run: |
           set -euo pipefail
           gradle --no-daemon cyclonedxBom --stacktrace
-          cp build/reports/cyclonedx/bom.json shieldguard-sbom.cdx.json
+          cp build/reports/cyclonedx/bom.json malwaremoat-sbom.cdx.json
       - name: Validate resolved CycloneDX runtime dependency document
         run: |
           python3 - <<'PY'
           import json
           from pathlib import Path
 
-          path = Path("shieldguard-sbom.cdx.json")
+          path = Path("malwaremoat-sbom.cdx.json")
           document = json.loads(path.read_text(encoding="utf-8"))
           if document.get("bomFormat") != "CycloneDX":
               raise SystemExit("Generated SBOM is not CycloneDX JSON")
@@ -149,8 +149,8 @@ jobs:
       - name: Upload resolved Android runtime dependency SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: shieldguard-sbom.cdx.json
-          path: shieldguard-sbom.cdx.json
+          name: malwaremoat-sbom.cdx.json
+          path: malwaremoat-sbom.cdx.json
           if-no-files-found: error
           retention-days: 7
       - name: Verify offline APKs have no INTERNET permission
@@ -181,14 +181,14 @@ jobs:
             fi
           done
           if grep -R -E 'android.permission.BIND_VPN_SERVICE|android.permission.BIND_ACCESSIBILITY_SERVICE|android.net.VpnService|AccessibilityService' app/src/*/AndroidManifest.xml; then
-            echo "ERROR: VPN or Accessibility service declaration is not allowed in ShieldGuard."
+            echo "ERROR: VPN or Accessibility service declaration is not allowed in MalwareMoat."
             exit 1
           fi
       - name: Upload lint diagnostics when validation fails
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ShieldGuard-lint-diagnostics
+          name: MalwareMoat-lint-diagnostics
           retention-days: 3
           if-no-files-found: warn
           path: |
@@ -199,7 +199,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ShieldGuard-test-diagnostics
+          name: MalwareMoat-test-diagnostics
           retention-days: 3
           if-no-files-found: warn
           path: |
@@ -212,7 +212,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ShieldGuard-0.1.0-debug-and-release-apks
+          name: MalwareMoat-0.1.0-debug-and-release-apks
           retention-days: 7
           if-no-files-found: error
           path: |
@@ -235,9 +235,9 @@ jobs:
     uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
     with:
       runs-on: ubuntu-26.04
-      download-artifact: shieldguard-sbom.cdx.json
+      download-artifact: malwaremoat-sbom.cdx.json
       scan-args: |-
-        -L ./shieldguard-sbom.cdx.json
+        -L ./malwaremoat-sbom.cdx.json
       upload-sarif: false
       fail-on-vuln: true
 

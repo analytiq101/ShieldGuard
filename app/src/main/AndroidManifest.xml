@@ -3,7 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-        Broad visibility is required by ShieldGuard's core installed-app security scanner:
+        Broad visibility is required by MalwareMoat's core installed-app security scanner:
         it must inspect apps beyond the launcher-visible subset to identify risky permissions
         and signing certificates. This is an eligible security/antivirus use case, subject
         to Google Play's QUERY_ALL_PACKAGES declaration and user-data disclosure requirements.
@@ -15,7 +15,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="ShieldGuard"
+        android:label="MalwareMoat"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
@@ -27,7 +27,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter android:label="Check link with ShieldGuard">
+            <intent-filter android:label="Check link with MalwareMoat">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />

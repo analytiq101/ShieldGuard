@@ -1,4 +1,4 @@
-# ShieldGuard
+# MalwareMoat
 
 Privacy-first Android security toolkit with offline-first, on-device analysis.
 
@@ -22,7 +22,7 @@ Privacy-first Android security toolkit with offline-first, on-device analysis.
 ## Important limitations
 - APK inspection does not execute code, fully reverse engineer DEX/native code, or produce a malware verdict. Cryptographic signature verification establishes integrity under the signing key, not publisher identity or app safety; signer metadata disagreement is flagged for review.
 - A signer fingerprint identifies certificate bytes only; it does not prove publisher identity or reputation.
-- The cleartext manifest flag may be overridden by Android Network Security Config on Android 7.0 and newer. ShieldGuard reports the flag but does not parse domain-specific Network Security Config rules.
+- The cleartext manifest flag may be overridden by Android Network Security Config on Android 7.0 and newer. MalwareMoat reports the flag but does not parse domain-specific Network Security Config rules.
 - URL checks are local heuristics. No live reputation service, browser interception, automatic navigation blocking, or threat-feed download is active. A URL with no local warning is not guaranteed safe.
 - The app inventory uses `QUERY_ALL_PACKAGES`, a restricted Android package-visibility permission. Google Play distribution requires an eligible core use case and policy approval. See [Android package visibility](https://developer.android.com/training/package-visibility).
 
