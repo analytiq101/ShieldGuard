@@ -42,6 +42,9 @@ object ThreatFeedVerifier {
     ): VerifiedThreatFeed {
         require(payload.isNotEmpty() && payload.size <= MAX_FEED_BYTES) { "Feed size is invalid." }
         require(detachedSignatureBase64.length <= 256) { "Signature field is too large." }
+        require(minimumAcceptedVersion >= 0L && nowEpochSeconds >= 0L) {
+            "Feed version floor or verification time is invalid."
+        }
         val publicKey = KeyFactory.getInstance("EC")
             .generatePublic(X509EncodedKeySpec(pinnedEcPublicKeyX509))
         val signatureBytes = try {
@@ -91,10 +94,24 @@ object ThreatFeedVerifier {
         val acceptedVersion = version ?: throw IllegalArgumentException("Feed version is missing.")
         val issued = generatedAt ?: throw IllegalArgumentException("Feed generation time is missing.")
         val expiry = expiresAt ?: throw IllegalArgumentException("Feed expiry time is missing.")
-        require(acceptedVersion > minimumAcceptedVersion) { "Feed version is stale or rolled back." }
-        require(issued <= nowEpochSeconds + 300L) { "Feed generation time is in the future." }
+        require(acceptedVersion >= 1L && acceptedVersion > minimumAcceptedVersion) {
+            "Feed version is stale, invalid, or rolled back."
+        }
+        val latestAllowedGeneration = if (nowEpochSeconds > Long.MAX_VALUE - 300L) {
+            Long.MAX_VALUE
+        } else {
+            nowEpochSeconds + 300L
+        }
+        require(issued >= 0L && issued <= latestAllowedGeneration) {
+            "Feed generation time is negative or in the future."
+        }
         require(expiry > nowEpochSeconds && expiry > issued) { "Feed is expired or has an invalid expiry." }
-        require(expiry - issued <= MAX_FEED_LIFETIME_SECONDS) { "Feed validity period is too long." }
+        val latestAllowedExpiry = if (issued > Long.MAX_VALUE - MAX_FEED_LIFETIME_SECONDS) {
+            Long.MAX_VALUE
+        } else {
+            issued + MAX_FEED_LIFETIME_SECONDS
+        }
+        require(expiry <= latestAllowedExpiry) { "Feed validity period is too long." }
         require(domains.isNotEmpty()) { "Feed contains no domain indicators." }
 
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(payload)
@@ -103,16 +120,23 @@ object ThreatFeedVerifier {
     }
 
     internal fun normalizeDomain(input: String): String? {
-        if (input.isBlank() || input.length > 253 || input.any { it.isWhitespace() || it.code < 0x20 }) return null
+        if (input.isBlank() || input.length > 253 ||
+            input.any { it.isWhitespace() || it.code < 0x20 } ||
+            input.endsWith("..")
+        ) return null
         if (input.startsWith("*.") || input.contains('/') || input.contains('@') || input.contains(':')) return null
-        val trimmed = input.trimEnd('.')
+        val trimmed = input.removeSuffix(".")
         if (trimmed.isBlank()) return null
         val ascii = try {
             IDN.toASCII(trimmed, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT)
         } catch (_: Exception) {
             return null
         }
-        if (!ascii.contains('.') || ascii.split('.').any { label ->
+        if (ascii.length > 253 || !ascii.contains('.') ||
+            ascii.all { it in '0'..'9' || it == '.' } ||
+            ascii == "localhost" || ascii.endsWith(".localhost") ||
+            ascii.endsWith(".local") || ascii.endsWith(".internal") ||
+            ascii.split('.').any { label ->
                 label.isBlank() || label.length > 63 || label.startsWith('-') || label.endsWith('-')
             }
         ) return null

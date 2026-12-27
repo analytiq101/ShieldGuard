@@ -62,6 +62,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.compose.material3:material3")
     implementation("com.android.tools.build:apksig:9.5.3")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")

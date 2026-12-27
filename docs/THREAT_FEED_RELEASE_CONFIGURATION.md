@@ -16,10 +16,20 @@ reviewed release configuration. Never accept a public key supplied by the feed
 server. Never commit the private signing key to this repository or APK.
 
 The repository intentionally has no default endpoint or signing key. With
-configuration absent or invalid, the hybrid UI disables update and continues
+configuration absent or invalid, the hybrid UI must disable updates and continue
 without reputation-feed protection; local URL heuristics remain available.
-The offline flavor always compiles empty feed configuration and has no
-`INTERNET` permission.
+The offline flavor compiles empty feed configuration and has no `INTERNET`
+permission.
+
+The updater uses OkHttp with the system TLS trust store and hostname verification.
+It disables redirects, proxy use, and automatic connection retries. Its DNS
+policy validates every resolved address before returning that exact address set
+to the connection planner; mixed public/private answers, local destinations,
+special-purpose ranges, and IPv6 transition-tunnel routes are rejected. The
+request is still authenticated by the pinned detached ECDSA signature after
+download. Do not replace these controls with a DNS preflight followed by a
+separate hostname-based connection: that would re-resolve the name and re-open
+a DNS-rebinding gap.
 
 The feed publisher and a real feed source are separate release prerequisites:
 the endpoint must return the exact signed format documented in

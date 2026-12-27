@@ -4,19 +4,23 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URI
 import java.net.URL
+import java.net.Proxy
 import java.security.PublicKey
-import javax.net.ssl.HttpsURLConnection
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 
 /**
  * Downloads and verifies one signed threat feed over HTTPS.
  *
- * This class deliberately has no default endpoint or signing key. The caller must
- * supply release-controlled configuration and the durable highest accepted version.
- * Redirects are never followed, and the downloaded bytes are bounded before parsing.
+ * The endpoint and key are release-controlled. DNS answers are checked before route
+ * selection, proxies and redirects are disabled, TLS hostname verification remains
+ * enabled by OkHttp, and downloaded bytes are bounded before parsing.
  */
 class ThreatFeedUpdateClient internal constructor(
     private val cache: ThreatFeedCache,
-    private val connectionFactory: FeedConnectionFactory = HttpsFeedConnectionFactory()
+    private val connectionFactory: FeedConnectionFactory = OkHttpFeedConnectionFactory()
 ) {
     fun update(
         feedUrl: String,
@@ -51,8 +55,6 @@ class ThreatFeedUpdateClient internal constructor(
             if (declaredLength >= 0 && payload.size.toLong() != declaredLength) {
                 throw IOException("Threat feed response length did not match its Content-Length.")
             }
-            // Cache.save verifies the exact payload/signature before atomically replacing
-            // the previous cache. A failed update therefore leaves the prior cache intact.
             return cache.save(
                 payload,
                 detachedSignature,
@@ -73,13 +75,15 @@ class ThreatFeedUpdateClient internal constructor(
             throw IllegalArgumentException("Threat feed URL is malformed.")
         }
         val host = uri.host?.lowercase()
+        val numericOrAmbiguousHost = host != null &&
+            (host.all { it in '0'..'9' || it == '.' } || host.startsWith("0x"))
         require(uri.scheme.equals("https", ignoreCase = true) &&
             host != null &&
+            !numericOrAmbiguousHost &&
             uri.rawUserInfo == null &&
             uri.rawFragment == null &&
             uri.port in listOf(-1, 443) &&
             !host.contains(':') &&
-            !IPV4_LITERAL.matches(host) &&
             host.contains('.') &&
             !host.endsWith(".localhost") &&
             !host.endsWith(".local") &&
@@ -111,7 +115,6 @@ class ThreatFeedUpdateClient internal constructor(
     private companion object {
         const val MAX_SIGNATURE_CHARS = 256
         val BASE64_SIGNATURE = Regex("^[A-Za-z0-9+/]+={0,2}$")
-        val IPV4_LITERAL = Regex("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$")
     }
 }
 
@@ -128,30 +131,50 @@ internal fun interface FeedConnectionFactory {
     fun open(url: URL): FeedConnection
 }
 
-private class HttpsFeedConnectionFactory : FeedConnectionFactory {
+private class OkHttpFeedConnectionFactory : FeedConnectionFactory {
+    private val client = OkHttpClient.Builder()
+        .dns(PublicOnlyFeedDns())
+        .proxy(Proxy.NO_PROXY)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .retryOnConnectionFailure(false)
+        .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
     override fun open(url: URL): FeedConnection {
-        val connection = url.openConnection() as? HttpsURLConnection
-            ?: throw IOException("Threat feed connection did not use HTTPS.")
-        connection.instanceFollowRedirects = false
-        connection.connectTimeout = CONNECT_TIMEOUT_MS
-        connection.readTimeout = READ_TIMEOUT_MS
-        connection.requestMethod = "GET"
-        connection.setRequestProperty("Accept", "application/vnd.shieldguard.threat-feed.v1")
-        connection.setRequestProperty("Accept-Encoding", "identity")
-        connection.setRequestProperty("Cache-Control", "no-cache")
+        val request = Request.Builder()
+            .url(url.toString())
+            .get()
+            .header("Accept", "application/vnd.shieldguard.threat-feed.v1")
+            .header("Accept-Encoding", "identity")
+            .header("Cache-Control", "no-cache")
+            .build()
+        val call = client.newCall(request)
         return object : FeedConnection {
-            override val responseCode: Int get() = connection.responseCode
-            override val contentLength: Long get() = connection.contentLengthLong
-            override val contentEncoding: String? get() = connection.getHeaderField("Content-Encoding")
-            override val signatureHeader: String? get() = connection.getHeaderField(SIGNATURE_HEADER)
-            override val inputStream: java.io.InputStream get() = connection.inputStream
-            override fun disconnect() = connection.disconnect()
+            private var fetchedResponse: Response? = null
+
+            private fun response(): Response =
+                fetchedResponse ?: call.execute().also { fetchedResponse = it }
+
+            override val responseCode: Int get() = response().code
+            override val contentLength: Long get() = response().body.contentLength()
+            override val contentEncoding: String? get() = response().header("Content-Encoding")
+            override val signatureHeader: String? get() = response().header(SIGNATURE_HEADER)
+            override val inputStream: java.io.InputStream get() = response().body.byteStream()
+
+            override fun disconnect() {
+                val response = fetchedResponse
+                if (response != null) response.close() else call.cancel()
+            }
         }
     }
 
     private companion object {
-        const val CONNECT_TIMEOUT_MS = 10_000
-        const val READ_TIMEOUT_MS = 15_000
+        const val CONNECT_TIMEOUT_SECONDS = 10L
+        const val READ_TIMEOUT_SECONDS = 15L
+        const val CALL_TIMEOUT_SECONDS = 30L
         const val SIGNATURE_HEADER = "X-ShieldGuard-Signature"
     }
 }

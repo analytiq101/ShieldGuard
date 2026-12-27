@@ -64,6 +64,23 @@ class ThreatFeedVerifierTest {
         }
     }
 
+    @Test fun rejectsNegativeTimestampsAndOverflowLifetimeBypass() {
+        assertRejected { verify(payload(generated = -1)) }
+        assertRejected { verify(payload(generated = Long.MIN_VALUE + 1, expires = now + 86_400)) }
+    }
+
+    @Test fun rejectsNumericAndLocalDomainIndicators() {
+        assertRejected { verify(payload(domains = listOf("192.0.2.1"))) }
+        assertRejected { verify(payload(domains = listOf("127.1"))) }
+        assertRejected { verify(payload(domains = listOf("printer.local"))) }
+        assertRejected { verify(payload(domains = listOf("router.internal"))) }
+    }
+
+    @Test fun normalizesSingleTrailingRootDotButRejectsRepeatedDots() {
+        assertEquals("phish.example", ThreatFeedVerifier.normalizeDomain("Phish.Example."))
+        assertEquals(null, ThreatFeedVerifier.normalizeDomain("phish.example.."))
+    }
+
     @Test fun rejectsInvalidAndDuplicateDomainEntries() {
         assertRejected { verify(payload(domains = listOf("*.example.com"))) }
         assertRejected { verify(payload(domains = listOf("phish.example", "phish.example"))) }
