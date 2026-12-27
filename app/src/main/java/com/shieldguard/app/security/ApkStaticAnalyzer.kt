@@ -32,6 +32,12 @@ class ApkStaticAnalyzer(
     private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
     private val maxEntryBytes: Long = DEFAULT_MAX_ENTRY_BYTES
 ) {
+    init {
+        require(maxFileBytes > 0L) { "maxFileBytes must be positive." }
+        require(maxEntries > 0) { "maxEntries must be positive." }
+        require(maxEntryBytes > 0L) { "maxEntryBytes must be positive." }
+    }
+
     fun analyze(file: File): ApkStaticReport {
         val size = runCatching { file.length() }.getOrDefault(-1L)
         if (!file.isFile || !file.canRead()) return failed(file, size, "The selected file is not readable.")
@@ -65,9 +71,9 @@ class ApkStaticAnalyzer(
                         name.endsWith(".bin", true) || name.endsWith(".jar", true)
                     ) suspiciousExecutableCount++
                     if (entry.size > maxEntryBytes) oversizedEntries++
-                    if (entry.size > 0 && entry.compressedSize == 0L) extremeCompression++
+                    if (entry.size > 0L && entry.compressedSize == 0L) extremeCompression++
                     if (entry.size > 1_048_576L && entry.compressedSize > 0L &&
-                        entry.size / entry.compressedSize.coerceAtLeast(1L) > 200L
+                        entry.size.toDouble() / entry.compressedSize.toDouble() > 200.0
                     ) extremeCompression++
                 }
 

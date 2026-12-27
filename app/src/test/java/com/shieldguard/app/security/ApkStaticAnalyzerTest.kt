@@ -5,6 +5,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,5 +78,72 @@ class ApkStaticAnalyzerTest {
             assertFalse(report.isReadableArchive)
             assertTrue(report.error!!.contains("limit"))
         } finally { file.delete() }
+    }
+
+    @Test fun rejectsArchiveWhenEntryCountExceedsConfiguredLimit() {
+        val file = apk("one" to byteArrayOf(1), "two" to byteArrayOf(2))
+        try {
+            val report = ApkStaticAnalyzer(maxEntries = 1).analyze(file)
+            assertFalse(report.isReadableArchive)
+            assertTrue(report.error!!.contains("too many entries"))
+        } finally { file.delete() }
+    }
+
+    @Test fun flagsEntriesAboveConfiguredUncompressedSizeLimit() {
+        val file = apk("AndroidManifest.xml" to ByteArray(32) { 1 })
+        try {
+            val report = ApkStaticAnalyzer(maxEntryBytes = 16).analyze(file)
+            assertTrue(report.isReadableArchive)
+            assertTrue(report.findings.any { it.title == "Oversized archive entries" })
+            assertTrue(report.reviewRequired)
+        } finally { file.delete() }
+    }
+
+    @Test fun flagsExecutableLikeArchiveEntriesForReview() {
+        val file = apk(
+            "AndroidManifest.xml" to byteArrayOf(1),
+            "classes.dex" to byteArrayOf(2),
+            "assets/installer.sh" to byteArrayOf(3)
+        )
+        try {
+            val report = ApkStaticAnalyzer().analyze(file)
+            assertTrue(report.findings.any { it.title == "Unusual or duplicate archive entries" })
+        } finally { file.delete() }
+    }
+
+    @Test fun flagsExtremeCompressionRatios() {
+        val file = apk(
+            "AndroidManifest.xml" to byteArrayOf(1),
+            "classes.dex" to ByteArray(2_000_000) { 0 }
+        )
+        try {
+            val report = ApkStaticAnalyzer().analyze(file)
+            assertTrue(report.isReadableArchive)
+            assertTrue(report.findings.any { it.title == "Suspicious compression characteristics" })
+        } finally { file.delete() }
+    }
+
+    @Test fun rejectsNonPositiveInspectionLimits() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ApkStaticAnalyzer(maxFileBytes = 0)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ApkStaticAnalyzer(maxEntries = 0)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ApkStaticAnalyzer(maxEntryBytes = 0)
+        }
+    }
+
+    @Test fun rejectsNegativeInspectionLimits() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ApkStaticAnalyzer(maxFileBytes = -1)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ApkStaticAnalyzer(maxEntries = -1)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ApkStaticAnalyzer(maxEntryBytes = -1)
+        }
     }
 }
