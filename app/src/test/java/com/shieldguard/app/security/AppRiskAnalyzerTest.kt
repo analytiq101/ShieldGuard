@@ -66,7 +66,7 @@ class AppRiskAnalyzerTest {
 
     @Test fun specialAccessIsNotMistakenForRuntimeGrant() {
         assertEquals(
-            PermissionGrantState.SPECIAL_ACCESS,
+            PermissionGrantState.SPECIAL_ACCESS_UNKNOWN,
             AppRiskAnalyzer.classifyGrantState("android.permission.SYSTEM_ALERT_WINDOW", true)
         )
         assertEquals(
@@ -113,6 +113,30 @@ class AppRiskAnalyzerTest {
                 "android.permission.SYSTEM_ALERT_WINDOW", "Can draw over other apps",
                 PermissionGrantState.SPECIAL_ACCESS
             )
+        ))
+        assertEquals(8, result.score)
+    }
+
+    @Test fun allowedSpecialAccessContributesToRisk() {
+        val result = AppRiskAnalyzer.analyzeAssessments(listOf(
+            PermissionAssessment("android.permission.SYSTEM_ALERT_WINDOW", "Overlay",
+                PermissionGrantState.SPECIAL_ACCESS_ALLOWED)
+        ))
+        assertEquals(8, result.score)
+    }
+
+    @Test fun deniedSpecialAccessDoesNotContributeToRisk() {
+        val result = AppRiskAnalyzer.analyzeAssessments(listOf(
+            PermissionAssessment("android.permission.SYSTEM_ALERT_WINDOW", "Overlay",
+                PermissionGrantState.SPECIAL_ACCESS_NOT_ALLOWED)
+        ))
+        assertEquals(0, result.score)
+    }
+
+    @Test fun unknownSpecialAccessIsIncludedConservatively() {
+        val result = AppRiskAnalyzer.analyzeAssessments(listOf(
+            PermissionAssessment("android.permission.REQUEST_INSTALL_PACKAGES", "Install",
+                PermissionGrantState.SPECIAL_ACCESS_UNKNOWN)
         ))
         assertEquals(8, result.score)
     }

@@ -427,7 +427,9 @@ private fun AppResultCard(app: InstalledApp) {
                     val status = when (assessment.grantState) {
                         PermissionGrantState.GRANTED -> "granted"
                         PermissionGrantState.NOT_GRANTED -> "not granted"
-                        PermissionGrantState.SPECIAL_ACCESS -> "special access — actual AppOps state not verified"
+                        PermissionGrantState.SPECIAL_ACCESS_ALLOWED -> "special access allowed (AppOps)"
+                        PermissionGrantState.SPECIAL_ACCESS_NOT_ALLOWED -> "special access not allowed (AppOps)"
+                        PermissionGrantState.SPECIAL_ACCESS_UNKNOWN -> "special access status unknown (AppOps)"
                         PermissionGrantState.UNKNOWN -> "grant status unavailable"
                     }
                     Text("• " + assessment.label + ": " + status, style = MaterialTheme.typography.bodySmall)

@@ -1,5 +1,6 @@
 package com.shieldguard.app.security
 
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -34,6 +35,8 @@ class InstalledAppScanner(private val context: Context) {
             pm.getInstalledPackages(flags)
         }
 
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
+
         return packages.mapNotNull { info ->
             val appInfo = info.applicationInfo ?: return@mapNotNull null
             val permissions = info.requestedPermissions.orEmpty().toList()
@@ -41,14 +44,15 @@ class InstalledAppScanner(private val context: Context) {
             val assessments = permissions.mapIndexedNotNull { index, permission ->
                 val label = AppRiskAnalyzer.permissionLabel(permission)
                     ?: return@mapIndexedNotNull null
-                val isGranted = permissionFlags?.getOrNull(index)?.let {
-                    (it and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+                val grantState = if (AppRiskAnalyzer.isSpecialAccessPermission(permission)) {
+                    querySpecialAccess(appOps, permission, appInfo.uid, info.packageName)
+                } else {
+                    val isGranted = permissionFlags?.getOrNull(index)?.let {
+                        (it and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+                    }
+                    AppRiskAnalyzer.classifyGrantState(permission, isGranted)
                 }
-                PermissionAssessment(
-                    permission = permission,
-                    label = label,
-                    grantState = AppRiskAnalyzer.classifyGrantState(permission, isGranted)
-                )
+                PermissionAssessment(permission, label, grantState)
             }
             val certificates = if (Build.VERSION.SDK_INT >= 28) {
                 info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }
@@ -68,6 +72,30 @@ class InstalledAppScanner(private val context: Context) {
                 risk = AppRiskAnalyzer.analyzeAssessments(assessments)
             )
         }.sortedWith(compareByDescending<InstalledApp> { it.risk.score }.thenBy { it.label.lowercase() })
+    }
+
+    @Suppress("DEPRECATION")
+    private fun querySpecialAccess(
+        appOps: AppOpsManager?,
+        permission: String,
+        uid: Int,
+        packageName: String
+    ): PermissionGrantState {
+        val manager = appOps ?: return PermissionGrantState.SPECIAL_ACCESS_UNKNOWN
+        val operation = when (permission) {
+            "android.permission.SYSTEM_ALERT_WINDOW" -> AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW
+            "android.permission.REQUEST_INSTALL_PACKAGES" -> AppOpsManager.OPSTR_REQUEST_INSTALL_PACKAGES
+            else -> return PermissionGrantState.SPECIAL_ACCESS_UNKNOWN
+        }
+        val mode = runCatching { manager.checkOpNoThrow(operation, uid, packageName) }.getOrNull()
+            ?: return PermissionGrantState.SPECIAL_ACCESS_UNKNOWN
+        return when (mode) {
+            AppOpsManager.MODE_ALLOWED, AppOpsManager.MODE_FOREGROUND ->
+                PermissionGrantState.SPECIAL_ACCESS_ALLOWED
+            AppOpsManager.MODE_IGNORED, AppOpsManager.MODE_ERRORED ->
+                PermissionGrantState.SPECIAL_ACCESS_NOT_ALLOWED
+            else -> PermissionGrantState.SPECIAL_ACCESS_UNKNOWN
+        }
     }
 
     private fun sha256(bytes: ByteArray): String =

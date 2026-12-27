@@ -5,7 +5,9 @@ enum class RiskLevel { LOW, MODERATE, HIGH }
 enum class PermissionGrantState {
     GRANTED,
     NOT_GRANTED,
-    SPECIAL_ACCESS,
+    SPECIAL_ACCESS_ALLOWED,
+    SPECIAL_ACCESS_NOT_ALLOWED,
+    SPECIAL_ACCESS_UNKNOWN,
     UNKNOWN
 }
 
@@ -41,8 +43,11 @@ object AppRiskAnalyzer {
 
     fun permissionLabel(permission: String): String? = sensitivePermissions[permission]
 
+    fun isSpecialAccessPermission(permission: String): Boolean =
+        permission in specialAccessPermissions
+
     fun classifyGrantState(permission: String, isGranted: Boolean?): PermissionGrantState {
-        if (permission in specialAccessPermissions) return PermissionGrantState.SPECIAL_ACCESS
+        if (isSpecialAccessPermission(permission)) return PermissionGrantState.SPECIAL_ACCESS_UNKNOWN
         return when (isGranted) {
             true -> PermissionGrantState.GRANTED
             false -> PermissionGrantState.NOT_GRANTED
@@ -65,7 +70,10 @@ object AppRiskAnalyzer {
      */
     fun analyzeAssessments(assessments: Collection<PermissionAssessment>): AppRisk {
         val potentiallyActive = assessments.asSequence()
-            .filter { it.grantState != PermissionGrantState.NOT_GRANTED }
+             .filter { it.grantState !in setOf(
+                PermissionGrantState.NOT_GRANTED,
+                PermissionGrantState.SPECIAL_ACCESS_NOT_ALLOWED
+            ) }
             .map { it.permission }
             .filter { it in sensitivePermissions }
             .toSet()
