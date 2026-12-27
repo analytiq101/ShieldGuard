@@ -82,7 +82,7 @@ object UrlSafetyAnalyzer {
                 rawPort = null
                 hostPort
             }
-        }.trimEnd('.')
+        }.removeSuffix(".")
         if (rawPort != null && (rawPort.isEmpty() || !rawPort.all { it in '0'..'9' } ||
                 rawPort.toIntOrNull()?.let { it in 1..65535 } != true)
         ) {
@@ -145,6 +145,12 @@ object UrlSafetyAnalyzer {
                 "The address uses a numeric host instead of a conventional domain. Confirm that this is an expected destination."
             )
         }
+        if (!isIpv6Literal && !ipv4Pattern.matches(asciiHost) && !asciiHost.contains('.')) {
+            findings += UrlFinding(
+                "Single-label hostname",
+                "This hostname has no public domain suffix and may be resolved through a local network search domain or internal DNS."
+            )
+        }
         if (isLocalOrPrivateHost(asciiHost)) {
             findings += UrlFinding(
                 "Local or private network destination",
@@ -183,7 +189,7 @@ object UrlSafetyAnalyzer {
             )
         }
         val risk = when {
-            findings.any { it.title == "Known malicious domain" || it.title == "Embedded login information" || it.title == "Local or private network destination" } -> UrlRisk.HIGH_RISK
+            findings.any { it.title == "Known malicious domain" || it.title == "Embedded login information" || it.title == "Local or private network destination" || it.title == "Single-label hostname" } -> UrlRisk.HIGH_RISK
             findings.isNotEmpty() -> UrlRisk.REVIEW
             else -> UrlRisk.NO_LOCAL_WARNING
         }

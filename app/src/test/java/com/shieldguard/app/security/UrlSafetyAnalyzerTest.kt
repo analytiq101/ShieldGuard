@@ -45,6 +45,17 @@ class UrlSafetyAnalyzerTest {
         assertTrue(result.findings.any { it.title == "Unencrypted HTTP" })
     }
 
+    @Test fun singleLabelHostnamesAreTreatedAsPotentialInternalDestinations() {
+        val result = UrlSafetyAnalyzer.analyze("http://printer/")
+        assertEquals(UrlRisk.HIGH_RISK, result.risk)
+        assertTrue(result.findings.any { it.title == "Single-label hostname" })
+    }
+
+    @Test fun multipleTrailingDotsAreRejectedInsteadOfSilentlyNormalized() {
+        assertEquals(UrlRisk.INVALID, UrlSafetyAnalyzer.analyze("https://example.com../").risk)
+        assertEquals("https://example.com/", UrlSafetyAnalyzer.analyze("https://example.com./").normalizedUrl)
+    }
+
     @Test fun userInfoDisguiseIsHighRisk() {
         val result = UrlSafetyAnalyzer.analyze("https://trusted.example@evil.example/login")
         assertEquals(UrlRisk.HIGH_RISK, result.risk)
