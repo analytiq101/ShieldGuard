@@ -278,11 +278,15 @@ object UrlSafetyAnalyzer {
             // Treat non-public special-purpose ranges as sensitive destinations.
             // IPv4-mapped IPv6 literals are classified by their embedded IPv4 address.
             if (bytes.size == 4) return isNonPublicIpv4(bytes.map { it.toInt() and 0xff })
+            // The well-known NAT64 prefix can encode an IPv4 destination. Do not
+            // let a private/loopback IPv4 target bypass the literal IPv4 checks.
+            val privateNat64Target = isIpv6InPrefix(bytes, "64:ff9b::/96") &&
+                isNonPublicIpv4(bytes.copyOfRange(12, 16).map { it.toInt() and 0xff })
             return address.isAnyLocalAddress || address.isLoopbackAddress ||
                 address.isLinkLocalAddress || address.isSiteLocalAddress ||
                 (first and 0xfe) == 0xfc || // IPv6 unique-local fc00::/7
                 first == 0xff || // IPv6 multicast
-                isNonGlobalSpecialIpv6(bytes)
+                privateNat64Target || isNonGlobalSpecialIpv6(bytes)
         }
 
         if (!ipv4Pattern.matches(host)) return false
@@ -304,6 +308,7 @@ object UrlSafetyAnalyzer {
             "::/128",
             "::1/128",
             "::ffff:0:0/96",
+            "2002::/16", // 6to4 transition addresses are not ordinary public destinations
             "64:ff9b:1::/48",
             "100::/64",
             "100:0:0:1::/64",

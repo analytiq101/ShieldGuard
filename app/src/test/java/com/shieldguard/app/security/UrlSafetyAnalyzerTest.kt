@@ -253,4 +253,22 @@ class UrlSafetyAnalyzerTest {
         assertFalse(result.findings.any { it.title == "Local or private network destination" })
     }
 
+    @Test fun ipv6TransitionAndNat64PrivateTargetsAreHighRisk() {
+        listOf(
+            "2002:c0a8:0101::1", // 6to4 transition address
+            "64:ff9b::c0a8:0101", // NAT64 embedding 192.168.1.1
+            "64:ff9b::7f00:1" // NAT64 embedding 127.0.0.1
+        ).forEach { host ->
+            val result = UrlSafetyAnalyzer.analyze("https://[$host]/")
+            assertEquals(host, UrlRisk.HIGH_RISK, result.risk)
+            assertTrue(result.findings.any { it.title == "Local or private network destination" })
+        }
+    }
+
+    @Test fun nat64PublicIpv4TargetIsNotMisclassifiedAsPrivate() {
+        val result = UrlSafetyAnalyzer.analyze("https://[64:ff9b::808:808]/")
+        assertEquals(UrlRisk.REVIEW, result.risk)
+        assertFalse(result.findings.any { it.title == "Local or private network destination" })
+    }
+
 }
