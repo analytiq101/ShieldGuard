@@ -311,6 +311,32 @@ private fun ShieldGuardHome(
         Text("ShieldGuard", style = MaterialTheme.typography.headlineLarge)
         Text("Private, on-device security checks", style = MaterialTheme.typography.titleMedium)
 
+        // Shared links arrive while the activity is at the top of the screen.
+        // Surface the verdict here so users do not have to hunt for the URL card.
+        if (sharedLinkMessage != null) {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Shared-link result", style = MaterialTheme.typography.titleLarge)
+                    Text(sharedLinkMessage!!)
+                    urlAssessment?.let { assessment ->
+                        Text(
+                            when (assessment.risk) {
+                                UrlRisk.HIGH_RISK -> "HIGH RISK"
+                                UrlRisk.REVIEW -> "REVIEW"
+                                UrlRisk.INVALID -> "NOT CHECKED"
+                                UrlRisk.NO_LOCAL_WARNING -> "NO LOCAL WARNING"
+                            },
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(assessment.explanation)
+                        assessment.findings.take(3).forEach { finding ->
+                            Text("• ${finding.title}: ${finding.detail}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+
         var posture by remember(context) { mutableStateOf(DevicePostureAnalyzer.inspect(context)) }
         Card {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
