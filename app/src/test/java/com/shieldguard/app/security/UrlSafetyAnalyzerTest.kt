@@ -184,6 +184,20 @@ class UrlSafetyAnalyzerTest {
         }
     }
 
+    @Test fun ipv4SpecialPurposeClassificationDoesNotOverreach192Dot0Ranges() {
+        listOf("192.0.0.1", "192.0.0.8", "192.0.0.170", "192.0.2.1").forEach { host ->
+            val result = UrlSafetyAnalyzer.analyze("http://$host/")
+            assertEquals(host, UrlRisk.HIGH_RISK, result.risk)
+            assertTrue(result.findings.any { it.title == "Local or private network destination" })
+        }
+
+        listOf("192.0.0.9", "192.0.0.10", "192.0.1.1").forEach { host ->
+            val result = UrlSafetyAnalyzer.analyze("https://$host/")
+            assertEquals(host, UrlRisk.REVIEW, result.risk)
+            assertFalse(result.findings.any { it.title == "Local or private network destination" })
+        }
+    }
+
     @Test fun ipv6MulticastAndDocumentationRangesAreHighRisk() {
         listOf("ff02::1", "2001:db8::1").forEach { host ->
             val result = UrlSafetyAnalyzer.analyze("http://[$host]/")

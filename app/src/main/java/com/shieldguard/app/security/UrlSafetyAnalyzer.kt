@@ -301,8 +301,8 @@ object UrlSafetyAnalyzer {
             (a == 100 && b in 64..127) || // shared address space 100.64.0.0/10
             (a == 169 && b == 254) ||
             (a == 172 && b in 16..31) ||
-            (a == 192 && b == 0) || // protocol assignments 192.0.0.0/24
-            (a == 192 && b == 0 && c == 2) ||
+            (a == 192 && b == 0 && c == 0 && octets[3] !in 9..10) || // 192.0.0.0/24; .9 and .10 are globally reachable anycasts
+            (a == 192 && b == 0 && c == 2) || // documentation TEST-NET-1
             (a == 192 && b == 88 && c == 99) ||
             (a == 192 && b == 168) ||
             (a == 198 && b in 18..19) || // benchmarking 198.18.0.0/15
