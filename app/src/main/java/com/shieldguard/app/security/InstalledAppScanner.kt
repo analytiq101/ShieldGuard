@@ -82,9 +82,11 @@ class InstalledAppScanner(private val context: Context) {
         packageName: String
     ): PermissionGrantState {
         val manager = appOps ?: return PermissionGrantState.SPECIAL_ACCESS_UNKNOWN
+        // REQUEST_INSTALL_PACKAGES has no public OPSTR constant in every
+        // compile SDK; this is its stable AppOps operation name.
         val operation = when (permission) {
             "android.permission.SYSTEM_ALERT_WINDOW" -> AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW
-            "android.permission.REQUEST_INSTALL_PACKAGES" -> AppOpsManager.OPSTR_REQUEST_INSTALL_PACKAGES
+            "android.permission.REQUEST_INSTALL_PACKAGES" -> "android:request_install_packages"
             else -> return PermissionGrantState.SPECIAL_ACCESS_UNKNOWN
         }
         val mode = runCatching { manager.checkOpNoThrow(operation, uid, packageName) }.getOrNull()
