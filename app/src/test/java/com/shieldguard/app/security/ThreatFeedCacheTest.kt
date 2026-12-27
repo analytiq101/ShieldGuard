@@ -80,6 +80,25 @@ class ThreatFeedCacheTest {
         }
     }
 
+
+    @Test fun previousGenerationRemainsAvailableUntilVersionHighWaterMarkAdvances() {
+        val directory = Files.createTempDirectory("shieldguard-feed-recovery").toFile()
+        try {
+            val cache = ThreatFeedCache(directory.resolve("feed.cache"))
+            val (versionEight, signatureEight) = signedPayload(8)
+            val (versionNine, signatureNine) = signedPayload(9)
+            cache.save(versionEight, signatureEight, keyPair.public, 7, now)
+            cache.save(versionNine, signatureNine, keyPair.public, 8, now)
+
+            // Simulate a crash after publishing the new cache but before the
+            // independent authenticated version record advances from 8.
+            assertEquals(8L, cache.load(keyPair.public, 8, now)?.version)
+            assertEquals(9L, cache.load(keyPair.public, 9, now)?.version)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun clearRemovesCachedFeed() {
         val directory = Files.createTempDirectory("shieldguard-feed-test").toFile()
         try {
