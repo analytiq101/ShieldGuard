@@ -22,7 +22,7 @@ data class ApkSignatureReport(
  * cannot cause unbounded archive-processing work.
  */
 class ApkSignatureAnalyzer(
-    private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
+    private val maxFileBytes: Long = 512L * 1024L * 1024L
 ) {
     init {
         require(maxFileBytes > 0L) { "Maximum APK size must be positive." }
