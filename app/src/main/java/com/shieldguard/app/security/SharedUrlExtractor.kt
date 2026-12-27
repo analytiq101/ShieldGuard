@@ -12,7 +12,7 @@ object SharedUrlExtractor {
     fun extract(sharedText: String?): String? {
         val text = sharedText ?: return null
         if (text.isBlank() || text.length > MAX_SHARED_TEXT_LENGTH ||
-            text.any { it.code < 0x20 && it != '\\n' && it != '\\r' && it != '\\t' || it.code == 0x7f }
+            text.any { it.code < 0x20 && it != '\n' && it != '\r' && it != '\t' || it.code == 0x7f }
         ) return null
 
         val candidates = linkPattern.findAll(text).map { trimTrailingPunctuation(it.value) }.filter { it.isNotBlank() }.toList()
@@ -24,7 +24,7 @@ object SharedUrlExtractor {
         var result = value.trim()
         while (result.isNotEmpty()) {
             val last = result.last()
-            val shouldTrim = last in ".,!?;:'\\\""
+            val shouldTrim = last in ".,!?;:'\""
             val unmatchedClosing = when (last) {
                 ')' -> result.count { it == ')' } > result.count { it == '(' }
                 ']' -> result.count { it == ']' } > result.count { it == '[' }
