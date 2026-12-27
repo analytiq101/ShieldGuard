@@ -99,8 +99,6 @@ object DevicePostureAnalyzer {
                 findings = findings
             )
         }
-    
-    }
 
     private fun readGlobalSetting(context: Context, name: String): Int? =
         runCatching { Settings.Global.getInt(context.contentResolver, name) }.getOrNull()
