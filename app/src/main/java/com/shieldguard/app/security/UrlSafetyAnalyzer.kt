@@ -282,16 +282,71 @@ object UrlSafetyAnalyzer {
                 address.isLinkLocalAddress || address.isSiteLocalAddress ||
                 (first and 0xfe) == 0xfc || // IPv6 unique-local fc00::/7
                 first == 0xff || // IPv6 multicast
-                (bytes.size == 16 && first == 0x20 &&
-                    (bytes[1].toInt() and 0xff) == 0x01 &&
-                    (bytes[2].toInt() and 0xff) == 0x0d &&
-                    (bytes[3].toInt() and 0xff) == 0xb8) // documentation 2001:db8::/32
+                isNonGlobalSpecialIpv6(bytes)
         }
 
         if (!ipv4Pattern.matches(host)) return false
         val octets = host.split('.').mapNotNull { it.toIntOrNull() }
         if (octets.size != 4 || octets.any { it !in 0..255 }) return false
         return isNonPublicIpv4(octets)
+    }
+
+    /**
+     * Classify IPv6 special-purpose allocations whose IANA registry entry is not
+     * globally reachable. More-specific globally reachable allocations inside
+     * 2001::/23 are explicitly exempted. This is a URL triage signal, not a
+     * claim that every address outside these prefixes is routable.
+     */
+    private fun isNonGlobalSpecialIpv6(address: ByteArray): Boolean {
+        if (address.size != 16) return false
+
+        val nonGlobalPrefixes = listOf(
+            "::/128",
+            "::1/128",
+            "::ffff:0:0/96",
+            "64:ff9b:1::/48",
+            "100::/64",
+            "100:0:0:1::/64",
+            "2001:2::/48",
+            "2001:10::/28", // deprecated ORCHID allocation
+            "2001:db8::/32",
+            "2002::/16", // no global-reachability guarantee; see RFC 3056
+            "3fff::/20",
+            "5f00::/16"
+        )
+        if (nonGlobalPrefixes.any { isIpv6InPrefix(address, it) }) return true
+
+        if (isIpv6InPrefix(address, "2001::/23")) {
+            // These more-specific IANA allocations are explicitly globally reachable.
+            val globallyReachableExceptions = listOf(
+                "2001:1::1/128",
+                "2001:1::2/128",
+                "2001:1::3/128",
+                "2001:3::/32",
+                "2001:4:112::/48",
+                "2001:20::/28",
+                "2001:30::/28"
+            )
+            return globallyReachableExceptions.none { isIpv6InPrefix(address, it) }
+        }
+        return false
+    }
+
+    /** Numeric-only CIDR matcher; prefixes always contain ':' and never trigger DNS. */
+    private fun isIpv6InPrefix(address: ByteArray, cidr: String): Boolean {
+        val separator = cidr.lastIndexOf('/')
+        val prefixAddress = InetAddress.getByName(cidr.substring(0, separator)).address
+        val prefixLength = cidr.substring(separator + 1).toInt()
+        if (address.size != 16 || prefixAddress.size != 16) return false
+        val wholeBytes = prefixLength / 8
+        val remainingBits = prefixLength % 8
+        for (index in 0 until wholeBytes) {
+            if (address[index] != prefixAddress[index]) return false
+        }
+        if (remainingBits == 0) return true
+        val mask = (0xff shl (8 - remainingBits)) and 0xff
+        return (address[wholeBytes].toInt() and 0xff and mask) ==
+            (prefixAddress[wholeBytes].toInt() and 0xff and mask)
     }
 
     private fun isNonPublicIpv4(octets: List<Int>): Boolean {
