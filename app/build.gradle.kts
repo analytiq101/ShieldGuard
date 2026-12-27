@@ -3,21 +3,21 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val shieldGuardFeedUrl = providers.gradleProperty("shieldguardThreatFeedUrl")
-    .orElse(providers.environmentVariable("SHIELDGUARD_THREAT_FEED_URL"))
+val malwareMoatFeedUrl = providers.gradleProperty("malwaremoatThreatFeedUrl")
+    .orElse(providers.environmentVariable("MALWAREMOAT_THREAT_FEED_URL"))
     .getOrElse("")
-val shieldGuardFeedPublicKey = providers.gradleProperty("shieldguardThreatFeedPublicKey")
-    .orElse(providers.environmentVariable("SHIELDGUARD_THREAT_FEED_PUBLIC_KEY"))
+val malwareMoatFeedPublicKey = providers.gradleProperty("malwaremoatThreatFeedPublicKey")
+    .orElse(providers.environmentVariable("MALWAREMOAT_THREAT_FEED_PUBLIC_KEY"))
     .getOrElse("")
 fun buildConfigString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
-    namespace = "com.shieldguard.app"
+    namespace = "com.malwaremoat.app"
     compileSdk = 37
     compileSdkMinor = 2
     defaultConfig {
-        applicationId = "com.shieldguard.app"
+        applicationId = "com.malwaremoat.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
@@ -35,8 +35,8 @@ android {
         create("hybrid") {
             dimension = "network"
             buildConfigField("boolean", "HYBRID_UPDATES_AVAILABLE", "true")
-            buildConfigField("String", "THREAT_FEED_URL", buildConfigString(shieldGuardFeedUrl))
-            buildConfigField("String", "THREAT_FEED_PUBLIC_KEY_BASE64", buildConfigString(shieldGuardFeedPublicKey))
+            buildConfigField("String", "THREAT_FEED_URL", buildConfigString(malwareMoatFeedUrl))
+            buildConfigField("String", "THREAT_FEED_PUBLIC_KEY_BASE64", buildConfigString(malwareMoatFeedPublicKey))
         }
     }
     buildFeatures { compose = true; buildConfig = true }
