@@ -23,6 +23,11 @@ class SharedUrlExtractorTest {
     @Test fun rejectsTextWithoutExplicitWebLink() {
         assertNull(SharedUrlExtractor.extract("Please check example.com"))
         assertNull(SharedUrlExtractor.extract("javascript:alert(1)"))
+        assertNull(SharedUrlExtractor.extract("nothttps://evil.example"))
+    }
+
+    @Test fun preservesMalformedTrailingPortForUrlAnalyzerToReject() {
+        assertEquals("https://example.com:", SharedUrlExtractor.extract("https://example.com:"))
     }
 
     @Test fun rejectsOversizedSharedTextAndOversizedLink() {

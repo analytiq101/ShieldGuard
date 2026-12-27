@@ -7,7 +7,7 @@ package com.shieldguard.app.security
 object SharedUrlExtractor {
     const val MAX_SHARED_TEXT_LENGTH = 8192
     private const val MAX_URL_LENGTH = 4096
-    private val linkPattern = Regex("(?i)(?:https?://|www\\.)[^\\s<>\\\"']+")
+    private val linkPattern = Regex("(?i)(?<![A-Za-z0-9+.-])(?:https?://|www\\.)[^\\s<>\\\"']+")
 
     fun extract(sharedText: String?): String? {
         val text = sharedText ?: return null
@@ -24,7 +24,7 @@ object SharedUrlExtractor {
         var result = value.trim()
         while (result.isNotEmpty()) {
             val last = result.last()
-            val shouldTrim = last in ".,!?;:'\""
+            val shouldTrim = last in ".,!?;"
             val unmatchedClosing = when (last) {
                 ')' -> result.count { it == ')' } > result.count { it == '(' }
                 ']' -> result.count { it == ']' } > result.count { it == '[' }

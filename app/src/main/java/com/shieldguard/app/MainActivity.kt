@@ -155,8 +155,9 @@ private fun ShieldGuardHome(
     }
     var sharedLinkMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(sharedText) {
+    LaunchedEffect(sharedText, feedStatus, activeThreatFeed) {
         val incomingText = sharedText ?: return@LaunchedEffect
+        if (feedStatus == "Checking signed threat-feed cache…") return@LaunchedEffect
         val sharedUrl = SharedUrlExtractor.extract(incomingText)
         if (sharedUrl == null) {
             sharedLinkMessage = "No single supported web link was found in the shared text. Nothing was opened."
