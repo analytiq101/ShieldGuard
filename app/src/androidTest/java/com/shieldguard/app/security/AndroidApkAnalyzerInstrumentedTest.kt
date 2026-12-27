@@ -42,4 +42,40 @@ class AndroidApkAnalyzerInstrumentedTest {
         assertFalse(report.parsed)
         assertNotNull(report.error)
     }
+
+    @Test
+    fun rejectsEmptyApkBeforeCallingPackageParser() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val empty = File.createTempFile("shieldguard-empty-", ".apk", context.cacheDir)
+        try {
+            val report = AndroidApkAnalyzer(context.packageManager).analyze(empty)
+            assertFalse(report.parsed)
+            assertTrue(report.error?.contains("empty") == true)
+        } finally {
+            empty.delete()
+        }
+    }
+
+    @Test
+    fun rejectsOversizedApkBeforeCallingPackageParser() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val oversized = File.createTempFile("shieldguard-oversized-", ".apk", context.cacheDir)
+        try {
+            oversized.writeBytes(byteArrayOf(0x50, 0x4B))
+            val report = AndroidApkAnalyzer(context.packageManager, maxFileBytes = 1L).analyze(oversized)
+            assertFalse(report.parsed)
+            assertTrue(report.error?.contains("exceeds") == true)
+        } finally {
+            oversized.delete()
+        }
+    }
+
+    @Test
+    fun rejectsNonPositiveFileSizeLimit() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val failure = runCatching {
+            AndroidApkAnalyzer(context.packageManager, maxFileBytes = 0L)
+        }.exceptionOrNull()
+        assertTrue("A non-positive limit must be rejected.", failure is IllegalArgumentException)
+    }
 }

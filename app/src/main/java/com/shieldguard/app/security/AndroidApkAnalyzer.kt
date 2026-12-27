@@ -26,12 +26,28 @@ data class ApkManifestReport(
 /**
  * Uses Android's package parser against a staged APK. It never installs or executes
  * the package. A successful parse is metadata inspection, not a malware verdict.
+ *
+ * The size check is enforced here as well as by the UI so callers cannot accidentally
+ * pass an unbounded file to Android's package parser.
  */
-class AndroidApkAnalyzer(private val packageManager: PackageManager) {
+class AndroidApkAnalyzer(
+    private val packageManager: PackageManager,
+    private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
+) {
+    init {
+        require(maxFileBytes > 0L) { "maxFileBytes must be positive." }
+    }
 
     fun analyze(apk: File): ApkManifestReport {
-        if (!apk.isFile || !apk.canRead() || apk.length() <= 0L) {
-            return ApkManifestReport(parsed = false, error = "APK file is missing or unreadable.")
+        val size = runCatching { apk.length() }.getOrDefault(-1L)
+        if (!apk.isFile || !apk.canRead() || size <= 0L) {
+            return ApkManifestReport(parsed = false, error = "APK file is missing, empty, or unreadable.")
+        }
+        if (size > maxFileBytes) {
+            return ApkManifestReport(
+                parsed = false,
+                error = "APK exceeds the configured Android metadata inspection limit."
+            )
         }
 
         return try {
@@ -102,5 +118,9 @@ class AndroidApkAnalyzer(private val packageManager: PackageManager) {
             return signingInfo.apkContentsSigners?.map { it.toByteArray() }.orEmpty()
         }
         return info.signatures?.map { it.toByteArray() }.orEmpty()
+    }
+
+    companion object {
+        const val DEFAULT_MAX_FILE_BYTES = 512L * 1024L * 1024L
     }
 }
