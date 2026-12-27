@@ -64,9 +64,8 @@ object AppRiskAnalyzer {
 
     /**
      * Scores capabilities that may currently be active. Denied runtime permissions
-     * are excluded; special access is retained because PackageInfo grant flags do
-     * not reliably report its AppOps state. Unknown states are included
-     * conservatively rather than silently treating them as denied.
+     * are excluded. Special access denied by AppOps is excluded; allowed and
+     * unknown AppOps states are included. Unknown states remain conservative.
      */
     fun analyzeAssessments(assessments: Collection<PermissionAssessment>): AppRisk {
         val potentiallyActive = assessments.asSequence()
