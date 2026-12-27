@@ -310,7 +310,6 @@ object UrlSafetyAnalyzer {
             "2001:2::/48",
             "2001:10::/28", // deprecated ORCHID allocation
             "2001:db8::/32",
-            "2002::/16", // no global-reachability guarantee; see RFC 3056
             "3fff::/20",
             "5f00::/16"
         )
