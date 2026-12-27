@@ -113,13 +113,14 @@ class AndroidApkAnalyzer(
                 ))
             }
             info.providers.orEmpty().forEach { provider ->
-                val inheritedPermission = provider.permission ?: app.permission
+                // ProviderInfo exposes separate resolved read/write permission fields;
+                // it has no generic "permission" property like ActivityInfo/ServiceInfo.
                 add(ApkComponentDescriptor(
                     kind = ApkComponentKind.PROVIDER,
                     exported = provider.exported,
-                    permissionProtected = inheritedPermission != null,
-                    providerReadPermissionProtected = (provider.readPermission ?: inheritedPermission) != null,
-                    providerWritePermissionProtected = (provider.writePermission ?: inheritedPermission) != null
+                    permissionProtected = provider.readPermission != null && provider.writePermission != null,
+                    providerReadPermissionProtected = provider.readPermission != null,
+                    providerWritePermissionProtected = provider.writePermission != null
                 ))
             }
         })
