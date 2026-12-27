@@ -19,7 +19,7 @@ object ApkStagingCleanup {
         var deleted = 0
         candidates.forEach { file ->
             if (file.isFile && file.name.startsWith(PREFIX) && file.name.endsWith(SUFFIX) &&
-                file.lastModified() <= cutoff && file.delete()
+                file.lastModified() < cutoff && file.delete()
             ) deleted++
         }
         return deleted
