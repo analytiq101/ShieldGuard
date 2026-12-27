@@ -50,6 +50,7 @@ import com.shieldguard.app.security.RiskLevel
 import com.shieldguard.app.security.UrlAssessment
 import com.shieldguard.app.security.UrlRisk
 import com.shieldguard.app.security.UrlSafetyAnalyzer
+import com.shieldguard.app.security.SharedUrlExtractor
 import com.shieldguard.app.security.ThreatFeedCache
 import com.shieldguard.app.security.ThreatFeedRepository
 import com.shieldguard.app.security.ThreatFeedVersionStore
@@ -61,20 +62,44 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private var pendingSharedText by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingSharedText = sharedTextFromIntent(intent)
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    ShieldGuardHome()
+                    ShieldGuardHome(
+                        sharedText = pendingSharedText,
+                        onSharedTextConsumed = { pendingSharedText = null }
+                    )
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingSharedText = sharedTextFromIntent(intent)
+    }
+
+    private fun sharedTextFromIntent(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_SEND) return null
+        if (intent.type?.substringBefore(';')?.trim()?.equals("text/plain", ignoreCase = true) != true) {
+            return null
+        }
+        return intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+            ?.takeIf { it.length <= SharedUrlExtractor.MAX_SHARED_TEXT_LENGTH }
+    }
 }
 
 @Composable
-private fun ShieldGuardHome() {
+private fun ShieldGuardHome(
+    sharedText: String?,
+    onSharedTextConsumed: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val feedPublicKey: PublicKey? = remember {
@@ -127,6 +152,31 @@ private fun ShieldGuardHome() {
             }.getOrNull()
             if (updated != null) scanHistory = updated
         }
+    }
+    var sharedLinkMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(sharedText) {
+        val incomingText = sharedText ?: return@LaunchedEffect
+        val sharedUrl = SharedUrlExtractor.extract(incomingText)
+        if (sharedUrl == null) {
+            sharedLinkMessage = "No single supported web link was found in the shared text. Nothing was opened."
+        } else {
+            urlInput = sharedUrl
+            val unexpiredFeed = activeThreatFeed?.takeIf {
+                it.expiresAtEpochSeconds > System.currentTimeMillis() / 1000L
+            }
+            val assessment = UrlSafetyAnalyzer.analyze(sharedUrl, unexpiredFeed)
+            urlAssessment = assessment
+            val verdict = when (assessment.risk) {
+                UrlRisk.HIGH_RISK -> "HIGH"
+                UrlRisk.REVIEW -> "REVIEW"
+                UrlRisk.INVALID -> "INCOMPLETE"
+                UrlRisk.NO_LOCAL_WARNING -> "LOW"
+            }
+            recordHistory("URL", verdict, assessment.host ?: "Shared address could not be parsed")
+            sharedLinkMessage = "Shared link checked locally. Review the result below; ShieldGuard did not open it."
+        }
+        onSharedTextConsumed()
     }
 
     LaunchedEffect(Unit) {
@@ -476,6 +526,7 @@ private fun ShieldGuardHome() {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Phishing and suspicious-URL check", style = MaterialTheme.typography.titleLarge)
                 Text("Inspect a link locally before opening it. No connection is made and no browsing history is collected.")
+                sharedLinkMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 OutlinedTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it; urlAssessment = null },
