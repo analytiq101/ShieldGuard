@@ -44,6 +44,12 @@ class ThreatFeedVersionStore internal constructor(
         val version = versionText.toLongOrNull()
             ?: throw IOException("Threat-feed version record is malformed.")
         if (version < 1L) throw IOException("Threat-feed version record is invalid.")
+        // Authenticate the exact canonical representation. Without this check,
+        // textual aliases such as "+12" or "012" authenticate as the same Long
+        // and permit undetected modification of the persisted record.
+        if (versionText != version.toString()) {
+            throw IOException("Threat-feed version record is not canonically encoded.")
+        }
         val suppliedMac = try {
             Base64.getDecoder().decode(macText)
         } catch (_: IllegalArgumentException) {
@@ -73,8 +79,6 @@ class ThreatFeedVersionStore internal constructor(
         if (!records.write(verifiedVersion.toString(), mac)) {
             throw IOException("Unable to persist threat-feed rollback protection.")
         }
-        // Read back the committed record so a failed or partial persistence is not
-        // reported as success to the caller.
         check(minimumAcceptedVersion() == verifiedVersion) {
             "Persisted threat-feed version could not be verified."
         }
