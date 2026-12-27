@@ -20,6 +20,7 @@ data class ApkManifestReport(
     val requestedPermissions: List<String> = emptyList(),
     val signerSha256: List<String> = emptyList(),
     val permissionRisk: AppRisk? = null,
+    val componentExposure: ApkComponentExposureReport? = null,
     val findings: List<String> = emptyList(),
     val error: String? = null
 )
@@ -58,7 +59,9 @@ class AndroidApkAnalyzer(
                 @Suppress("DEPRECATION")
                 PackageManager.GET_SIGNATURES
             }
-            val flags = PackageManager.GET_PERMISSIONS or signingFlag
+            val flags = PackageManager.GET_PERMISSIONS or signingFlag or
+                PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or
+                PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS
             val info = packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
                 ?: return ApkManifestReport(
                     parsed = false,
@@ -87,6 +90,40 @@ class AndroidApkAnalyzer(
             }
         }.distinct().sorted()
 
+        val componentExposure = ApkComponentExposureAnalyzer.analyze(buildList {
+            info.activities.orEmpty().forEach { component ->
+                add(ApkComponentDescriptor(
+                    kind = ApkComponentKind.ACTIVITY,
+                    exported = component.exported,
+                    permissionProtected = (component.permission ?: app.permission) != null
+                ))
+            }
+            info.services.orEmpty().forEach { component ->
+                add(ApkComponentDescriptor(
+                    kind = ApkComponentKind.SERVICE,
+                    exported = component.exported,
+                    permissionProtected = (component.permission ?: app.permission) != null
+                ))
+            }
+            info.receivers.orEmpty().forEach { component ->
+                add(ApkComponentDescriptor(
+                    kind = ApkComponentKind.RECEIVER,
+                    exported = component.exported,
+                    permissionProtected = (component.permission ?: app.permission) != null
+                ))
+            }
+            info.providers.orEmpty().forEach { provider ->
+                val inheritedPermission = provider.permission ?: app.permission
+                add(ApkComponentDescriptor(
+                    kind = ApkComponentKind.PROVIDER,
+                    exported = provider.exported,
+                    permissionProtected = inheritedPermission != null,
+                    providerReadPermissionProtected = (provider.readPermission ?: inheritedPermission) != null,
+                    providerWritePermissionProtected = (provider.writePermission ?: inheritedPermission) != null
+                ))
+            }
+        })
+
         val findings = buildList {
             if (debuggable) add("Package is marked debuggable.")
             if (allowBackup) add("Application allows Android backup; review whether sensitive data is protected.")
@@ -112,6 +149,7 @@ class AndroidApkAnalyzer(
             requestedPermissions = permissions,
             signerSha256 = signers,
             permissionRisk = AppRiskAnalyzer.analyze(permissions),
+            componentExposure = componentExposure,
             findings = findings
         )
     }

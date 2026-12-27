@@ -30,6 +30,8 @@ class AndroidApkAnalyzerInstrumentedTest {
         )
         assertNotNull("Declared-permission risk assessment must be present.", report.permissionRisk)
         assertTrue("Permission risk score must remain within range.", report.permissionRisk!!.score in 0..100)
+        assertNotNull("Exported component exposure analysis must be present.", report.componentExposure)
+        assertTrue("Component exposure counts must be non-negative.", report.componentExposure!!.exportedActivityCount >= 0)
         assertTrue(
             "SHA-256 fingerprints should be 64 hexadecimal characters.",
             report.signerSha256.all { it.matches(Regex("[0-9A-F]{64}")) }

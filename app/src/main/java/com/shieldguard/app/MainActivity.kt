@@ -363,6 +363,33 @@ private fun ShieldGuardHome() {
                                 Text("Suggested check: " + recommendation, style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                        manifest.componentExposure?.let { exposure ->
+                            HorizontalDivider()
+                            Text("Exported component exposure", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Exported activities: ${exposure.exportedActivityCount} • unprotected: ${exposure.unprotectedActivityCount}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                "Exported services: ${exposure.exportedServiceCount} • unprotected: ${exposure.unprotectedServiceCount}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                "Exported receivers: ${exposure.exportedReceiverCount} • unprotected: ${exposure.unprotectedReceiverCount}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                "Exported providers: ${exposure.exportedProviderCount} • unprotected reads: ${exposure.unprotectedProviderReadCount} • unprotected writes: ${exposure.unprotectedProviderWriteCount}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            exposure.findings.forEach { finding ->
+                                Text("REVIEW • " + finding, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(
+                                "Exported components may be intentional. These counts identify externally reachable entry points, not confirmed vulnerabilities; review component behavior, URI grants, and access controls.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         Text("Requested permissions: " + manifest.requestedPermissions.size)
                         manifest.requestedPermissions.take(12).forEach {
                             Text("• " + it, style = MaterialTheme.typography.bodySmall)
