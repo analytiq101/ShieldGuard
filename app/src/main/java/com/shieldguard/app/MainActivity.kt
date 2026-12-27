@@ -1,6 +1,8 @@
 package com.shieldguard.app
 
 import android.os.Bundle
+import android.content.Intent
+import android.provider.Settings
 import android.provider.OpenableColumns
 import android.net.Uri
 import java.io.File
@@ -350,6 +352,12 @@ private fun ShieldGuardHome() {
                         Text("Android 7.0+ Network Security Config can override the cleartext flag; domain-specific rules are not inspected here.", style = MaterialTheme.typography.bodySmall)
                         manifest.permissionRisk?.let { permissionRisk ->
                             Text("Declared permission risk: " + permissionRisk.level + " • " + permissionRisk.score + "/100 (requested capabilities, not proof of active grants or malware)")
+                            permissionRisk.indicators.take(6).forEach { indicator ->
+                                Text("• " + indicator, style = MaterialTheme.typography.bodySmall)
+                            }
+                            permissionRisk.recommendations.forEach { recommendation ->
+                                Text("Suggested check: " + recommendation, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         Text("Requested permissions: " + manifest.requestedPermissions.size)
                         manifest.requestedPermissions.take(12).forEach {
@@ -596,6 +604,18 @@ private fun AppResultCard(app: InstalledApp) {
             }
             Text(app.packageName, style = MaterialTheme.typography.bodySmall)
             Text("Version: " + app.versionName + " • " + (if (app.isSystemApp) "System" else "User") + " app")
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", app.packageName, null)
+                            }
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Open Android app settings") }
             Text("Sensitive permission and capability indicators: " + app.risk.indicators.size)
             Text(
                 when (app.accessibilityServiceEnabled) {
