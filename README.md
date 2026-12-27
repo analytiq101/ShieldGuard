@@ -12,7 +12,7 @@ Privacy-first Android security toolkit with offline-first, on-device analysis.
 
 ## Implemented checks
 - Installed-app inventory with declared sensitive permissions, runtime grant-state labels, and current signer SHA-256 fingerprints.
-- Permission-based review scoring. Scores describe declared capabilities and are not proof of malicious behavior.
+- Permission-based review scoring that excludes denied runtime permissions, includes granted runtime permissions, and conservatively includes unknown and special-access capabilities. Scores are review indicators, not proof of malicious behavior.
 - Bounded APK ZIP/container inspection without extracting or executing entries.
 - Android package metadata inspection for package/version/SDK data, debuggable and backup flags, cleartext manifest flag, requested permissions, and signer fingerprints.
 - Independent cryptographic APK signing verification with verified signing schemes, signer SHA-256 fingerprints, and a cross-check against Android's package-parser signer metadata.

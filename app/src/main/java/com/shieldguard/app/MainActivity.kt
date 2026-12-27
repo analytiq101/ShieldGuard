@@ -392,7 +392,7 @@ private fun ShieldGuardHome() {
         error?.let { Text("Scan error: " + it, color = MaterialTheme.colorScheme.error) }
         if (scanned) {
             Text(apps.size.toString() + " apps inspected", style = MaterialTheme.typography.titleMedium)
-            Text("Scores are based on sensitive permissions declared in each app manifest; they are review indicators, not malware verdicts.")
+            Text("Scores include granted runtime permissions and conservatively include unknown or special-access capabilities; denied runtime permissions are excluded. Scores are review indicators, not malware verdicts.")
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(apps, key = { it.packageName }) { app -> AppResultCard(app) }
             }
@@ -427,7 +427,7 @@ private fun AppResultCard(app: InstalledApp) {
                     val status = when (assessment.grantState) {
                         PermissionGrantState.GRANTED -> "granted"
                         PermissionGrantState.NOT_GRANTED -> "not granted"
-                        PermissionGrantState.SPECIAL_ACCESS -> "special access — check Android settings"
+                        PermissionGrantState.SPECIAL_ACCESS -> "special access — actual AppOps state not verified"
                         PermissionGrantState.UNKNOWN -> "grant status unavailable"
                     }
                     Text("• " + assessment.label + ": " + status, style = MaterialTheme.typography.bodySmall)
