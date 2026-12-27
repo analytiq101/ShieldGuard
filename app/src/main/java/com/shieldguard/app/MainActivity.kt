@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.shieldguard.app.security.InstalledApp
+import com.shieldguard.app.security.DevicePostureAnalyzer
+import com.shieldguard.app.security.DevicePostureReport
 import com.shieldguard.app.security.InstalledAppScanner
 import com.shieldguard.app.security.ApkStagingCleanup
 import com.shieldguard.app.security.ApkStaticAnalyzer
@@ -186,6 +188,25 @@ private fun ShieldGuardHome() {
     ) {
         Text("ShieldGuard", style = MaterialTheme.typography.headlineLarge)
         Text("Private, on-device security checks", style = MaterialTheme.typography.titleMedium)
+
+        var posture by remember(context) { mutableStateOf(DevicePostureAnalyzer.inspect(context)) }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Device security posture", style = MaterialTheme.typography.titleLarge)
+                Text("Checks Android-exposed security settings. These are configuration indicators, not proof that a device is compromised or clean.")
+                Text("Screen lock: " + posture.screenLockLabel)
+                Text("File-based/device encryption: " + posture.encryptionLabel)
+                Text("USB debugging (ADB): " + posture.adbLabel)
+                Text("Developer options: " + posture.developerOptionsLabel)
+                Text("Build integrity indicator: " + posture.buildLabel)
+                posture.findings.forEach { finding ->
+                    Text("• " + finding, style = MaterialTheme.typography.bodySmall)
+                }
+                Button(onClick = { posture = DevicePostureAnalyzer.inspect(context) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Refresh device checks")
+                }
+            }
+        }
         Card {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Installed-app security advisor", style = MaterialTheme.typography.titleLarge)
