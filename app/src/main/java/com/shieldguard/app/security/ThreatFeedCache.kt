@@ -59,12 +59,23 @@ class ThreatFeedCache(private val cacheFile: File) {
         // A backup is never trusted on presence alone; load() verifies it against
         // the pinned key, expiry, and exact authenticated version.
         if (cacheFile.isFile) {
-            val backupTemporary = File.createTempFile(".shieldguard-feed-backup-", ".tmp", parent)
-            try {
-                Files.copy(cacheFile.toPath(), backupTemporary.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                moveReplacing(backupTemporary, backupFile)
-            } finally {
-                if (backupTemporary.exists()) backupTemporary.delete()
+            // Never replace a previously recoverable generation with a corrupt or
+            // stale primary. Preserve only a cache that matches the authenticated
+            // version currently supplied by the repository.
+            val currentGenerationIsAccepted = try {
+                readAndVerify(cacheFile, pinnedPublicKey, minimumAcceptedVersion, nowEpochSeconds)
+                true
+            } catch (_: Exception) {
+                false
+            }
+            if (currentGenerationIsAccepted) {
+                val backupTemporary = File.createTempFile(".shieldguard-feed-backup-", ".tmp", parent)
+                try {
+                    Files.copy(cacheFile.toPath(), backupTemporary.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    moveReplacing(backupTemporary, backupFile)
+                } finally {
+                    if (backupTemporary.exists()) backupTemporary.delete()
+                }
             }
         }
 
