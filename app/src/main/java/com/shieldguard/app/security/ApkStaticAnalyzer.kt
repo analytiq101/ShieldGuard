@@ -53,6 +53,9 @@ class ApkStaticAnalyzer(
                 var dexCount = 0
                 var nativeCount = 0
                 var suspiciousExecutableCount = 0
+                var duplicateEntryCount = 0
+                var unsafeEntryPathCount = 0
+                var nestedApkCount = 0
                 var oversizedEntries = 0
                 var extremeCompression = 0
                 val names = HashSet<String>()
@@ -63,7 +66,9 @@ class ApkStaticAnalyzer(
                         return failed(file, size, "Archive contains too many entries; inspection stopped safely.")
                     }
                     val name = entry.name
-                    if (!names.add(name)) suspiciousExecutableCount++
+                    if (!names.add(name)) duplicateEntryCount++
+                    if (name.startsWith("/") || name.contains("../") || name == ".." || name.any { it == 92.toChar() || it == 0.toChar() }) unsafeEntryPathCount++
+                    if (name.endsWith(".apk", ignoreCase = true)) nestedApkCount++
                     if (name == "AndroidManifest.xml") manifest = true
                     if (name.matches(Regex("classes(\\d+)?\\.dex"))) dexCount++
                     if (name.startsWith("lib/") && name.endsWith(".so")) nativeCount++
@@ -94,9 +99,21 @@ class ApkStaticAnalyzer(
                     ApkFindingSeverity.HIGH, "Suspicious compression characteristics",
                     "$extremeCompression entries have extreme compression characteristics and should be inspected cautiously."
                 )
+                if (duplicateEntryCount > 0) findings += ApkFinding(
+                    ApkFindingSeverity.HIGH, "Duplicate archive entry names",
+                    "$duplicateEntryCount duplicate ZIP entry names were found; different parsers may interpret them inconsistently."
+                )
+                if (unsafeEntryPathCount > 0) findings += ApkFinding(
+                    ApkFindingSeverity.HIGH, "Unsafe archive entry paths",
+                    "$unsafeEntryPathCount entries contain absolute, parent-traversal, backslash, or NUL path components."
+                )
+                if (nestedApkCount > 0) findings += ApkFinding(
+                    ApkFindingSeverity.REVIEW, "Nested APK payloads",
+                    "$nestedApkCount APK file(s) are embedded inside the archive; review whether this is expected."
+                )
                 if (suspiciousExecutableCount > 0) findings += ApkFinding(
-                    ApkFindingSeverity.REVIEW, "Unusual or duplicate archive entries",
-                    "$suspiciousExecutableCount entries have duplicate names or executable-like extensions."
+                    ApkFindingSeverity.REVIEW, "Executable-like archive entries",
+                    "$suspiciousExecutableCount entries use shell, ELF, binary, or JAR extensions outside the normal DEX inventory."
                 )
                 if (nativeCount > 0) findings += ApkFinding(
                     ApkFindingSeverity.INFO, "Native libraries present",
