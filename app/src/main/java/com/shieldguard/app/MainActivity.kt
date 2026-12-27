@@ -134,9 +134,10 @@ private fun ShieldGuardHome() {
                     val inspection = withContext(Dispatchers.IO) {
                         val input = context.contentResolver.openInputStream(uri)
                             ?: error("Unable to read the selected file.")
-                        stagedFile = File.createTempFile("shieldguard-apk-", ".apk", context.cacheDir)
+                        val stagedApk = File.createTempFile("shieldguard-apk-", ".apk", context.cacheDir)
+                        stagedFile = stagedApk
                         input.use { source ->
-                            FileOutputStream(stagedFile!!).use { target ->
+                            FileOutputStream(stagedApk).use { target ->
                                 val buffer = ByteArray(16 * 1024)
                                 var total = 0L
                                 while (true) {
@@ -233,7 +234,7 @@ private fun ShieldGuardHome() {
                     }
                 }
                 apkManifestReport?.let { manifest ->
-                    Divider()
+                    HorizontalDivider()
                     Text("Android manifest and signer analysis", style = MaterialTheme.typography.titleMedium)
                     if (manifest.parsed) {
                         Text("Package: " + (manifest.packageName ?: "unknown"))
@@ -265,7 +266,7 @@ private fun ShieldGuardHome() {
                     }
                 }
                 apkSignerConsistency?.let { consistency ->
-                    Divider()
+                    HorizontalDivider()
                     Text("Independent signer cross-check", style = MaterialTheme.typography.titleMedium)
                     when (consistency) {
                         ApkSignerConsistency.MATCH -> Text(
@@ -283,7 +284,7 @@ private fun ShieldGuardHome() {
                     }
                 }
                 apkSignatureReport?.let { signature ->
-                    Divider()
+                    HorizontalDivider()
                     Text("Cryptographic APK signature verification", style = MaterialTheme.typography.titleMedium)
                     Text(if (signature.verified) "Signature verification passed" else "Signature verification failed or unavailable",
                         color = if (signature.verified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
