@@ -5,6 +5,8 @@ import android.provider.OpenableColumns
 import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Date
+import java.text.DateFormat
 import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.spec.X509EncodedKeySpec
@@ -49,6 +51,8 @@ import com.shieldguard.app.security.ThreatFeedCache
 import com.shieldguard.app.security.ThreatFeedRepository
 import com.shieldguard.app.security.ThreatFeedVersionStore
 import com.shieldguard.app.security.VerifiedThreatFeed
+import com.shieldguard.app.security.ScanHistoryStore
+import com.shieldguard.app.security.ScanHistoryEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,9 +114,22 @@ private fun ShieldGuardHome() {
     var fileReport by remember { mutableStateOf<FileSafetyReport?>(null) }
     var fileScanning by remember { mutableStateOf(false) }
     var fileError by remember { mutableStateOf<String?>(null) }
+    val historyStore = remember(context) { ScanHistoryStore(File(context.filesDir, "security/scan-history.log")) }
+    var scanHistory by remember { mutableStateOf<List<ScanHistoryEntry>>(emptyList()) }
+    val recordHistory: (String, String, String) -> Unit = { category, verdict, summary ->
+        scope.launch {
+            val updated = runCatching {
+                withContext(Dispatchers.IO) { historyStore.record(category, verdict, summary) }
+            }.getOrNull()
+            if (updated != null) scanHistory = updated
+        }
+    }
 
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { ApkStagingCleanup.cleanup(context.cacheDir) }
+        withContext(Dispatchers.IO) {
+            ApkStagingCleanup.cleanup(context.cacheDir)
+            historyStore.read()
+        }.also { scanHistory = it }
     }
 
     LaunchedEffect(feedPublicKey, feedConfigurationError) {
@@ -181,6 +198,14 @@ private fun ShieldGuardHome() {
                         signatureVerified = inspection.third.verified,
                         verifiedSignerSha256 = inspection.third.signerSha256
                     )
+                    val severity = when {
+                        apkSignerConsistency == ApkSignerConsistency.MISMATCH ||
+                            inspection.first.findings.any { it.severity == ApkFindingSeverity.HIGH } -> "HIGH"
+                        !inspection.third.verified || inspection.first.findings.any { it.severity == ApkFindingSeverity.REVIEW } ||
+                            inspection.second.permissionRisk?.level != RiskLevel.LOW -> "REVIEW"
+                        else -> "LOW"
+                    }
+                    recordHistory("APK", severity, inspection.second.packageName ?: inspection.first.fileName)
                 } catch (t: Exception) {
                     apkError = t.message ?: "Unable to inspect the selected APK."
                 } finally {
@@ -199,11 +224,20 @@ private fun ShieldGuardHome() {
             scope.launch {
                 try {
                     fileReport = withContext(Dispatchers.IO) {
-                        val displayName = context.contentResolver.query(
-                            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
-                        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: "selected file"
+                        val displayName = runCatching {
+                            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                        }.getOrNull() ?: "selected file"
                         val stream = context.contentResolver.openInputStream(uri) ?: error("Unable to open the selected file.")
                         stream.use { FileSafetyAnalyzer().analyze(it, displayName) }
+                    }
+                    fileReport?.let { report ->
+                        val verdict = when {
+                            !report.readable || report.findings.any { it.severity == FileFindingSeverity.HIGH } -> "HIGH"
+                            report.reviewRequired -> "REVIEW"
+                            else -> "LOW"
+                        }
+                        recordHistory("FILE", verdict, "${report.detectedType} • ${report.sizeBytes} bytes")
                     }
                 } catch (t: Exception) {
                     fileError = t.message ?: "Unable to inspect the selected file."
@@ -254,8 +288,13 @@ private fun ShieldGuardHome() {
                             scanned = false
                             scope.launch {
                                 try {
-                                    apps = withContext(Dispatchers.IO) { InstalledAppScanner(context).scan() }
+                                    val result = withContext(Dispatchers.IO) { InstalledAppScanner(context).scan() }
+                                    apps = result
                                     scanned = true
+                                    val high = result.count { it.risk.level == RiskLevel.HIGH }
+                                    val review = result.count { it.risk.level == RiskLevel.MODERATE }
+                                    recordHistory("APP_SCAN", if (high > 0) "HIGH" else if (review > 0) "REVIEW" else "LOW",
+                                        "${result.size} apps inspected • $high high-review • $review review")
                                 } catch (t: Exception) {
                                     error = t.message ?: "Unable to scan installed apps."
                                 } finally {
@@ -407,6 +446,15 @@ private fun ShieldGuardHome() {
                             it.expiresAtEpochSeconds > System.currentTimeMillis() / 1000L
                         }
                         urlAssessment = UrlSafetyAnalyzer.analyze(urlInput, unexpiredFeed)
+                        urlAssessment?.let { assessment ->
+                            val verdict = when (assessment.risk) {
+                                UrlRisk.HIGH_RISK -> "HIGH"
+                                UrlRisk.REVIEW -> "REVIEW"
+                                UrlRisk.INVALID -> "INCOMPLETE"
+                                UrlRisk.NO_LOCAL_WARNING -> "LOW"
+                            }
+                            recordHistory("URL", verdict, assessment.host ?: "Address could not be parsed")
+                        }
                     },
                     enabled = urlInput.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
@@ -472,6 +520,43 @@ private fun ShieldGuardHome() {
                 ) { Text(if (feedUpdating) "Updating signed feed…" else "Update threat intelligence") }
                 if (feedConfigurationError != null) {
                     Text("Configuration required before online updates can run. The app will not trust a key or feed supplied by the server.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Recent security checks", style = MaterialTheme.typography.titleLarge)
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                val cleared = runCatching { withContext(Dispatchers.IO) { historyStore.clear() } }.isSuccess
+                                if (cleared) scanHistory = emptyList()
+                            }
+                        },
+                        enabled = scanHistory.isNotEmpty()
+                    ) { Text("Clear") }
+                }
+                Text("Stored locally on this device. Keeps up to 50 recent results; URLs are reduced to hostnames and file paths/content are not stored.",
+                    style = MaterialTheme.typography.bodySmall)
+                if (scanHistory.isEmpty()) {
+                    Text("No saved scan results yet.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    scanHistory.take(12).forEach { entry ->
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(entry.category.replace('_', ' '), style = MaterialTheme.typography.labelLarge)
+                            Text(entry.verdict, style = MaterialTheme.typography.labelLarge,
+                                color = when (entry.verdict) {
+                                    "HIGH" -> MaterialTheme.colorScheme.error
+                                    "REVIEW", "INCOMPLETE" -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.primary
+                                })
+                        }
+                        Text(entry.summary, style = MaterialTheme.typography.bodySmall)
+                        Text(DateFormat.getDateTimeInstance().format(Date(entry.timestampEpochMillis)),
+                            style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }
