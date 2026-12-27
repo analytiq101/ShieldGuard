@@ -166,6 +166,20 @@ class AppRiskAnalyzerTest {
             AppRiskAnalyzer.classifyGrantState("android.permission.MANAGE_EXTERNAL_STORAGE", true))
     }
 
+    @Test fun combinedSmsReadAndSendCapabilitiesAddSpecificIndicator() {
+        val result = AppRiskAnalyzer.analyze(listOf("android.permission.READ_SMS", "android.permission.SEND_SMS"))
+        assertTrue(result.indicators.any { it.contains("SMS reading and sending") })
+        assertEquals(24, result.score)
+        assertEquals(RiskLevel.MODERATE, result.level)
+    }
+
+    @Test fun preciseBackgroundLocationCombinationIsHighlighted() {
+        val result = AppRiskAnalyzer.analyze(listOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_BACKGROUND_LOCATION"))
+        assertTrue(result.indicators.any { it.contains("persistent location collection") })
+        assertEquals(26, result.score)
+        assertEquals(RiskLevel.MODERATE, result.level)
+    }
+
     @Test fun unknownInstallAccessIsIncludedConservatively() {
         val result = AppRiskAnalyzer.analyzeAssessments(listOf(
             PermissionAssessment("android.permission.REQUEST_INSTALL_PACKAGES", "Install",

@@ -19,6 +19,7 @@ data class ApkManifestReport(
     val testOnly: Boolean = false,
     val requestedPermissions: List<String> = emptyList(),
     val signerSha256: List<String> = emptyList(),
+    val permissionRisk: AppRisk? = null,
     val findings: List<String> = emptyList(),
     val error: String? = null
 )
@@ -93,6 +94,9 @@ class AndroidApkAnalyzer(
             if (testOnly) add("Package is marked testOnly and is not a normal production release.")
             if (signers.isEmpty()) add("No signing certificate metadata was exposed by Android.")
             if (permissions.isEmpty()) add("No requested permissions were reported by Android.")
+            AppRiskAnalyzer.analyze(permissions).indicators.forEach {
+                add("Declared permission combination: $it")
+            }
         }
 
         return ApkManifestReport(
@@ -107,6 +111,7 @@ class AndroidApkAnalyzer(
             testOnly = testOnly,
             requestedPermissions = permissions,
             signerSha256 = signers,
+            permissionRisk = AppRiskAnalyzer.analyze(permissions),
             findings = findings
         )
     }

@@ -28,6 +28,8 @@ class AndroidApkAnalyzerInstrumentedTest {
             "At least one signing certificate fingerprint should be reported.",
             report.signerSha256.isNotEmpty()
         )
+        assertNotNull("Declared-permission risk assessment must be present.", report.permissionRisk)
+        assertTrue("Permission risk score must remain within range.", report.permissionRisk!!.score in 0..100)
         assertTrue(
             "SHA-256 fingerprints should be 64 hexadecimal characters.",
             report.signerSha256.all { it.matches(Regex("[0-9A-F]{64}")) }

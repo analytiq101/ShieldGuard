@@ -81,6 +81,18 @@ object AppRiskAnalyzer {
         val install = "android.permission.REQUEST_INSTALL_PACKAGES" in matches
         if (hasSms && overlay) { score += 18; indicators += "SMS access combined with overlay capability deserves review" }
         if (install && overlay) { score += 12; indicators += "Overlay plus app-install capability deserves review" }
+        val readsSms = "android.permission.READ_SMS" in matches
+        val sendsSms = "android.permission.SEND_SMS" in matches
+        if (readsSms && sendsSms && !overlay) {
+            score += 8
+            indicators += "Combined SMS reading and sending capability deserves review"
+        }
+        val preciseLocation = "android.permission.ACCESS_FINE_LOCATION" in matches
+        val backgroundLocation = "android.permission.ACCESS_BACKGROUND_LOCATION" in matches
+        if (preciseLocation && backgroundLocation) {
+            score += 10
+            indicators += "Precise location plus background access enables persistent location collection"
+        }
         score = score.coerceAtMost(100)
         val level = when { score >= 55 -> RiskLevel.HIGH; score >= 20 -> RiskLevel.MODERATE; else -> RiskLevel.LOW }
         return AppRisk(level, score, indicators.distinct())

@@ -254,6 +254,9 @@ private fun ShieldGuardHome() {
                             " • manifest cleartext flag set: " + manifest.cleartextTrafficFlagSet +
                             " • test-only: " + manifest.testOnly)
                         Text("Android 7.0+ Network Security Config can override the cleartext flag; domain-specific rules are not inspected here.", style = MaterialTheme.typography.bodySmall)
+                        manifest.permissionRisk?.let { permissionRisk ->
+                            Text("Declared permission risk: " + permissionRisk.level + " • " + permissionRisk.score + "/100 (requested capabilities, not proof of active grants or malware)")
+                        }
                         Text("Requested permissions: " + manifest.requestedPermissions.size)
                         manifest.requestedPermissions.take(12).forEach {
                             Text("• " + it, style = MaterialTheme.typography.bodySmall)
@@ -451,6 +454,9 @@ private fun AppResultCard(app: InstalledApp) {
                     }
                     Text("• " + assessment.label + ": " + status, style = MaterialTheme.typography.bodySmall)
                 }
+            }
+            if (!app.signerMetadataAvailable) {
+                Text("Signing-certificate metadata unavailable — publisher identity could not be assessed.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             if (app.signerCertificatesSha256.isNotEmpty()) {
                 Text("Current signing certificate SHA-256", style = MaterialTheme.typography.titleSmall)

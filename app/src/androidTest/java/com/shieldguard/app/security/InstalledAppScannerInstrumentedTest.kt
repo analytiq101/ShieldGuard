@@ -19,9 +19,14 @@ class InstalledAppScannerInstrumentedTest {
         assertNotNull("The installed-app inventory must include ShieldGuard itself.", ownApp)
         assertEquals(context.packageName, ownApp?.packageName)
         assertTrue("App label must not be blank.", !ownApp?.label.isNullOrBlank())
+        assertEquals(
+            "Signer metadata availability must agree with the returned fingerprint set.",
+            ownApp?.signerCertificatesSha256?.isNotEmpty(),
+            ownApp?.signerMetadataAvailable
+        )
         assertTrue(
             "The installed APK must expose at least one current signing certificate.",
-            ownApp?.signerCertificatesSha256?.isNotEmpty() == true
+            ownApp?.signerMetadataAvailable == true
         )
         assertTrue(
             "Every current signer fingerprint must be SHA-256.",
