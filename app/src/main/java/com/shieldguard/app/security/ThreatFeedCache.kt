@@ -21,9 +21,16 @@ import java.security.PublicKey
  * durable highest-accepted version when loading; this class never trusts key
  * material or a version supplied by the cached file itself.
  *
- * Place the file in app-private internal storage, not shared/external storage.
+ * The previous generation is retained until the authenticated version store
+ * advances. This permits recovery if the process stops after publishing the
+ * new cache but before committing its corresponding high-water mark.
+ *
+ * Place the files in app-private internal storage, not shared/external storage.
  */
 class ThreatFeedCache(private val cacheFile: File) {
+    private val backupFile: File
+        get() = File(cacheFile.absoluteFile.parentFile, cacheFile.name + ".previous")
+
     fun save(
         payload: ByteArray,
         detachedSignatureBase64: String,
@@ -47,6 +54,20 @@ class ThreatFeedCache(private val cacheFile: File) {
         if (!parent.exists() && !parent.mkdirs()) {
             throw IOException("Unable to create threat-feed cache directory.")
         }
+
+        // Publish the existing generation as backup before replacing the primary.
+        // A backup is never trusted on presence alone; load() verifies it against
+        // the pinned key, expiry, and exact authenticated version.
+        if (cacheFile.isFile) {
+            val backupTemporary = File.createTempFile(".shieldguard-feed-backup-", ".tmp", parent)
+            try {
+                Files.copy(cacheFile.toPath(), backupTemporary.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                moveReplacing(backupTemporary, backupFile)
+            } finally {
+                if (backupTemporary.exists()) backupTemporary.delete()
+            }
+        }
+
         val temporary = File.createTempFile(".shieldguard-feed-", ".tmp", parent)
         try {
             FileOutputStream(temporary).use { fileOutput ->
@@ -60,20 +81,7 @@ class ThreatFeedCache(private val cacheFile: File) {
                     fileOutput.fd.sync()
                 }
             }
-            try {
-                Files.move(
-                    temporary.toPath(),
-                    cacheFile.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING
-                )
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(
-                    temporary.toPath(),
-                    cacheFile.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING
-                )
-            }
+            moveReplacing(temporary, cacheFile)
         } finally {
             if (temporary.exists()) temporary.delete()
         }
@@ -81,22 +89,54 @@ class ThreatFeedCache(private val cacheFile: File) {
     }
 
     /**
-     * Returns null when no cache exists. The supplied version is the exact
-     * authenticated high-water mark, not a minimum for a newly downloaded feed.
-     * Invalid, expired, tampered, or stale cache contents are rejected.
+     * Returns null when neither generation exists. The supplied version is the
+     * exact authenticated high-water mark, not a minimum for a downloaded feed.
+     * Both generations are independently verified before either can be returned.
      */
     fun load(
         pinnedPublicKey: PublicKey,
         minimumAcceptedVersion: Long,
         nowEpochSeconds: Long
     ): VerifiedThreatFeed? {
-        if (!cacheFile.exists()) return null
+        if (!cacheFile.exists() && !backupFile.exists()) return null
+
+        var primaryFailure: Exception? = null
+        if (cacheFile.exists()) {
+            try {
+                return readAndVerify(cacheFile, pinnedPublicKey, minimumAcceptedVersion, nowEpochSeconds)
+            } catch (failure: Exception) {
+                primaryFailure = failure
+            }
+        }
+
+        if (backupFile.exists()) {
+            try {
+                return readAndVerify(backupFile, pinnedPublicKey, minimumAcceptedVersion, nowEpochSeconds)
+            } catch (backupFailure: Exception) {
+                primaryFailure?.addSuppressed(backupFailure)
+            }
+        }
+
+        throw primaryFailure ?: IOException("No valid threat-feed cache generation is available.")
+    }
+
+    fun clear() {
+        Files.deleteIfExists(cacheFile.toPath())
+        Files.deleteIfExists(backupFile.toPath())
+    }
+
+    private fun readAndVerify(
+        file: File,
+        pinnedPublicKey: PublicKey,
+        acceptedVersion: Long,
+        nowEpochSeconds: Long
+    ): VerifiedThreatFeed {
         val maximumEnvelopeBytes = ThreatFeedVerifier.MAX_FEED_BYTES + MAX_SIGNATURE_CHARS + HEADER_BYTES
-        if (!cacheFile.isFile || cacheFile.length() !in HEADER_BYTES.toLong()..maximumEnvelopeBytes.toLong()) {
+        if (!file.isFile || file.length() !in HEADER_BYTES.toLong()..maximumEnvelopeBytes.toLong()) {
             throw IOException("Threat-feed cache size or file type is invalid.")
         }
 
-        DataInputStream(BufferedInputStream(FileInputStream(cacheFile))).use { input ->
+        DataInputStream(BufferedInputStream(FileInputStream(file))).use { input ->
             val magic = ByteArray(MAGIC.size)
             input.readFully(magic)
             require(magic.contentEquals(MAGIC)) { "Threat-feed cache header is invalid." }
@@ -109,37 +149,50 @@ class ThreatFeedCache(private val cacheFile: File) {
                 "Cached threat-feed signature length is invalid."
             }
             val expectedLength = HEADER_BYTES.toLong() + payloadLength + signatureLength
-            require(expectedLength == cacheFile.length()) { "Threat-feed cache is truncated or has trailing data." }
+            require(expectedLength == file.length()) { "Threat-feed cache is truncated or has trailing data." }
             val payload = ByteArray(payloadLength)
             input.readFully(payload)
             val signatureBytes = ByteArray(signatureLength)
             input.readFully(signatureBytes)
             require(input.read() == -1) { "Threat-feed cache has trailing data." }
             val signature = signatureBytes.toString(Charsets.US_ASCII)
-            require(minimumAcceptedVersion >= 1L) {
+            require(acceptedVersion >= 1L) {
                 "No accepted threat-feed version is recorded."
             }
             val verified = ThreatFeedVerifier.verify(
                 payload,
                 signature,
                 pinnedPublicKey.encoded,
-                minimumAcceptedVersion - 1L,
+                acceptedVersion - 1L,
                 nowEpochSeconds
             )
-            require(verified.version == minimumAcceptedVersion) {
+            require(verified.version == acceptedVersion) {
                 "Cached threat-feed version does not match the authenticated high-water mark."
             }
             return verified
         }
     }
 
-    fun clear() {
-        Files.deleteIfExists(cacheFile.toPath())
+    private fun moveReplacing(source: File, destination: File) {
+        try {
+            Files.move(
+                source.toPath(),
+                destination.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                source.toPath(),
+                destination.toPath(),
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        }
     }
 
     private companion object {
         const val MAX_SIGNATURE_CHARS = 256
         val MAGIC = byteArrayOf(0x53, 0x47, 0x46, 0x43, 0x01)
-        const val HEADER_BYTES = 13 // five-byte magic plus two four-byte lengths
+        const val HEADER_BYTES = 13
     }
 }
