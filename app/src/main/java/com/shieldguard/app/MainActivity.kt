@@ -13,6 +13,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -183,7 +185,7 @@ private fun ShieldGuardHome() {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("ShieldGuard", style = MaterialTheme.typography.headlineLarge)
@@ -426,7 +428,10 @@ private fun ShieldGuardHome() {
         if (scanned) {
             Text(apps.size.toString() + " apps inspected", style = MaterialTheme.typography.titleMedium)
             Text("Scores include granted runtime permissions and conservatively include unknown or special-access capabilities; denied runtime permissions are excluded. Scores are review indicators, not malware verdicts.")
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 items(apps, key = { it.packageName }) { app -> AppResultCard(app) }
             }
         } else {
