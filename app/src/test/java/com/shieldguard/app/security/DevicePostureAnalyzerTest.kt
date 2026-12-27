@@ -1,29 +1,68 @@
 package com.shieldguard.app.security
 
+import android.app.admin.DevicePolicyManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DevicePostureAnalyzerTest {
     @Test
-    fun reportContainsExplicitUnknownStatesRatherThanAssumingSafe() {
-        val report = DevicePostureReport(
-            screenLockLabel = "Status unavailable",
-            encryptionLabel = "Unknown or unavailable",
-            adbLabel = "Unavailable",
-            developerOptionsLabel = "Unavailable",
-            buildLabel = "Build tags unavailable",
-            findings = listOf("Screen-lock status could not be read.", "Encryption status is unavailable or unknown.")
+    fun reportsMissingLockAndInactiveEncryption() {
+        val report = DevicePostureAnalyzer.evaluate(
+            secureLock = false,
+            encryption = DevicePolicyManager.ENCRYPTION_STATUS_INACTIVE,
+            adb = 0,
+            developerOptions = 0,
+            tags = "release-keys"
         )
-        assertEquals("Status unavailable", report.screenLockLabel)
-        assertEquals("Unknown or unavailable", report.encryptionLabel)
-        assertTrue(report.findings.any { it.contains("could not be read") })
+        assertEquals("No secure screen lock detected", report.screenLockLabel)
+        assertEquals("Inactive", report.encryptionLabel)
+        assertTrue(report.findings.any { it.contains("No secure screen lock") })
+        assertTrue(report.findings.any { it.contains("encryption inactive") })
     }
 
     @Test
-    fun testKeyFindingIsQualifiedAndNotCalledRoot() {
-        val finding = "The OS build is tagged with test-keys. This can occur on custom or development builds and is not by itself proof of compromise."
-        assertTrue(finding.contains("not by itself proof"))
-        assertTrue(!finding.contains("rooted"))
+    fun reportsDebuggingWithoutCallingItMalware() {
+        val report = DevicePostureAnalyzer.evaluate(
+            secureLock = true,
+            encryption = DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE,
+            adb = 1,
+            developerOptions = 1,
+            tags = "release-keys"
+        )
+        assertTrue(report.findings.any { it.contains("USB debugging is enabled") })
+        assertTrue(report.findings.any { it.contains("Developer options are enabled") })
+        assertEquals("Active", report.encryptionLabel)
+    }
+
+    @Test
+    fun unknownValuesRemainUnknownRatherThanPassing() {
+        val report = DevicePostureAnalyzer.evaluate(
+            secureLock = null,
+            encryption = null,
+            adb = null,
+            developerOptions = null,
+            tags = ""
+        )
+        assertEquals("Status unavailable", report.screenLockLabel)
+        assertEquals("Unknown or unavailable", report.encryptionLabel)
+        assertEquals("Unavailable", report.adbLabel)
+        assertTrue(report.findings.any { it.contains("could not be read") })
+        assertTrue(report.findings.any { it.contains("unknown") })
+    }
+
+    @Test
+    fun testKeysAreQualifiedAndNotTreatedAsRootProof() {
+        val report = DevicePostureAnalyzer.evaluate(
+            secureLock = true,
+            encryption = DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE,
+            adb = 0,
+            developerOptions = 0,
+            tags = "release-keys,test-keys"
+        )
+        assertEquals("Test signing keys detected", report.buildLabel)
+        assertTrue(report.findings.any { it.contains("not by itself proof of compromise") })
+        assertFalse(report.findings.any { it.contains("rooted") })
     }
 }
