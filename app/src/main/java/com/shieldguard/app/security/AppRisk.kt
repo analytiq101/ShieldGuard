@@ -6,7 +6,12 @@ enum class PermissionGrantState {
     SPECIAL_ACCESS_UNKNOWN, UNKNOWN
 }
 data class PermissionAssessment(val permission: String, val label: String, val grantState: PermissionGrantState)
-data class AppRisk(val level: RiskLevel, val score: Int, val indicators: List<String>)
+data class AppRisk(
+    val level: RiskLevel,
+    val score: Int,
+    val indicators: List<String>,
+    val recommendations: List<String> = emptyList()
+)
 
 object AppRiskAnalyzer {
     private val sensitivePermissions = linkedMapOf(
@@ -95,6 +100,35 @@ object AppRiskAnalyzer {
         }
         score = score.coerceAtMost(100)
         val level = when { score >= 55 -> RiskLevel.HIGH; score >= 20 -> RiskLevel.MODERATE; else -> RiskLevel.LOW }
-        return AppRisk(level, score, indicators.distinct())
+        val recommendations = buildList {
+            if (matches.any { it in setOf("android.permission.READ_SMS", "android.permission.RECEIVE_SMS", "android.permission.SEND_SMS") }) {
+                add("Review SMS access in Android app settings; revoke it if messaging features do not require it.")
+            }
+            if ("android.permission.SYSTEM_ALERT_WINDOW" in matches) {
+                add("Review “Display over other apps” access and disable it for apps that do not clearly need overlays.")
+            }
+            if ("android.permission.REQUEST_INSTALL_PACKAGES" in matches) {
+                add("Review “Install unknown apps” access and keep it disabled unless you deliberately install from this app.")
+            }
+            if ("android.permission.MANAGE_EXTERNAL_STORAGE" in matches) {
+                add("Review all-files access; prefer apps that use Android’s file picker or scoped media access.")
+            }
+            if ("android.permission.ACCESS_BACKGROUND_LOCATION" in matches) {
+                add("Review background-location access and change it to “Allow only while using” when possible.")
+            }
+            if ("android.permission.CAMERA" in matches || "android.permission.RECORD_AUDIO" in matches) {
+                add("Review camera and microphone access; revoke permissions when the app’s core function does not need them.")
+            }
+            if ("android.permission.ACCESS_FINE_LOCATION" in matches || "android.permission.ACCESS_COARSE_LOCATION" in matches) {
+                add("Review location access and prefer approximate location when precise location is unnecessary.")
+            }
+            if (accessibilityServiceEnabled) {
+                add("Open Android Accessibility settings and verify that the enabled service is from a publisher you trust.")
+            }
+            if (matches.isNotEmpty() || accessibilityServiceEnabled) {
+                add("Check the app’s publisher and installation source; permissions alone do not establish malicious behavior.")
+            }
+        }.distinct()
+        return AppRisk(level, score, indicators.distinct(), recommendations)
     }
 }

@@ -187,4 +187,27 @@ class AppRiskAnalyzerTest {
         ))
         assertEquals(8, result.score)
     }
+    @Test fun overlayAndInstallCapabilitiesProvideSpecificRemediation() {
+        val result = AppRiskAnalyzer.analyze(listOf(
+            "android.permission.SYSTEM_ALERT_WINDOW",
+            "android.permission.REQUEST_INSTALL_PACKAGES"
+        ))
+        assertTrue(result.recommendations.any { it.contains("Display over other apps") })
+        assertTrue(result.recommendations.any { it.contains("Install unknown apps") })
+        assertTrue(result.recommendations.any { it.contains("publisher") })
+    }
+
+    @Test fun backgroundLocationProvidesLeastPrivilegeGuidance() {
+        val result = AppRiskAnalyzer.analyze(listOf(
+            "android.permission.ACCESS_FINE_LOCATION",
+            "android.permission.ACCESS_BACKGROUND_LOCATION"
+        ))
+        assertTrue(result.recommendations.any { it.contains("Allow only while using") })
+    }
+
+    @Test fun noSensitiveCapabilitiesProducesNoPermissionRemediation() {
+        val result = AppRiskAnalyzer.analyze(listOf("android.permission.INTERNET"))
+        assertTrue(result.recommendations.isEmpty())
+    }
+
 }

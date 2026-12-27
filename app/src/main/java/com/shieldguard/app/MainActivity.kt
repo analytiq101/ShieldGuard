@@ -205,9 +205,10 @@ private fun ShieldGuardHome() {
                             inspection.second.permissionRisk?.level != RiskLevel.LOW -> "REVIEW"
                         else -> "LOW"
                     }
-                    recordHistory("APK", severity, inspection.second.packageName ?: inspection.first.fileName)
+                    recordHistory("APK", severity, inspection.second.packageName ?: "Package metadata unavailable")
                 } catch (t: Exception) {
                     apkError = t.message ?: "Unable to inspect the selected APK."
+                    recordHistory("APK", "INCOMPLETE", "APK inspection did not complete; temporary copy was scheduled for deletion.")
                 } finally {
                     stagedFile?.delete()
                     apkScanning = false
@@ -233,7 +234,8 @@ private fun ShieldGuardHome() {
                     }
                     fileReport?.let { report ->
                         val verdict = when {
-                            !report.readable || report.findings.any { it.severity == FileFindingSeverity.HIGH } -> "HIGH"
+                            !report.readable -> "INCOMPLETE"
+                            report.findings.any { it.severity == FileFindingSeverity.HIGH } -> "HIGH"
                             report.reviewRequired -> "REVIEW"
                             else -> "LOW"
                         }
@@ -241,6 +243,7 @@ private fun ShieldGuardHome() {
                     }
                 } catch (t: Exception) {
                     fileError = t.message ?: "Unable to inspect the selected file."
+                    recordHistory("FILE", "INCOMPLETE", "File inspection did not complete; no safety conclusion was produced.")
                 } finally { fileScanning = false }
             }
         }
@@ -297,6 +300,7 @@ private fun ShieldGuardHome() {
                                         "${result.size} apps inspected • $high high-review • $review review")
                                 } catch (t: Exception) {
                                     error = t.message ?: "Unable to scan installed apps."
+                                    recordHistory("APP_SCAN", "INCOMPLETE", "Installed-app inventory was incomplete; partial results were discarded.")
                                 } finally {
                                     scanning = false
                                 }
@@ -603,6 +607,12 @@ private fun AppResultCard(app: InstalledApp) {
             )
             app.risk.indicators.take(4).forEach {
                 Text("• " + it, style = MaterialTheme.typography.bodySmall)
+            }
+            if (app.risk.recommendations.isNotEmpty()) {
+                Text("Suggested checks", style = MaterialTheme.typography.titleSmall)
+                app.risk.recommendations.forEach {
+                    Text("• " + it, style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (app.permissionAssessments.isNotEmpty()) {
                 Text("Permission status", style = MaterialTheme.typography.titleSmall)
