@@ -18,6 +18,16 @@ class InstalledAppScannerInstrumentedTest {
 
         assertNotNull("The installed-app inventory must include ShieldGuard itself.", ownApp)
         assertEquals(context.packageName, ownApp?.packageName)
+        assertTrue("First-install timestamp must be non-negative.", (ownApp?.firstInstallTime ?: -1L) >= 0L)
+        assertTrue("Last-update timestamp must be non-negative.", (ownApp?.lastUpdateTime ?: -1L) >= 0L)
+        assertTrue(
+            "Installer metadata, when present, must not be blank.",
+            ownApp?.installingPackageName == null || ownApp.installingPackageName.isNotBlank()
+        )
+        assertTrue(
+            "Initiating-source metadata, when present, must not be blank.",
+            ownApp?.initiatingPackageName == null || ownApp.initiatingPackageName.isNotBlank()
+        )
         assertTrue("App label must not be blank.", !ownApp?.label.isNullOrBlank())
         assertEquals(
             "Signer metadata availability must agree with the returned fingerprint set.",

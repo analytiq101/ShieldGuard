@@ -605,6 +605,15 @@ private fun AppResultCard(app: InstalledApp) {
             }
             Text(app.packageName, style = MaterialTheme.typography.bodySmall)
             Text("Version: " + app.versionName + " • " + (if (app.isSystemApp) "System" else "User") + " app")
+            Text("Installer: " + (app.installingPackageName ?: "Not reported by Android"), style = MaterialTheme.typography.bodySmall)
+            if (app.initiatingPackageName != null && app.initiatingPackageName != app.installingPackageName) {
+                Text("Initiating source: " + app.initiatingPackageName, style = MaterialTheme.typography.bodySmall)
+            }
+            Text(
+                "First installed: " + DateFormat.getDateInstance().format(Date(app.firstInstallTime)) +
+                    " • Last updated: " + DateFormat.getDateInstance().format(Date(app.lastUpdateTime)),
+                style = MaterialTheme.typography.bodySmall
+            )
             OutlinedButton(
                 onClick = {
                     runCatching {

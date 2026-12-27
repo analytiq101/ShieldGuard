@@ -17,6 +17,10 @@ data class InstalledApp(
     val signerCertificatesSha256: List<String>,
     val signerMetadataAvailable: Boolean,
     val signerHistorySha256: List<String>,
+    val installingPackageName: String?,
+    val initiatingPackageName: String?,
+    val firstInstallTime: Long,
+    val lastUpdateTime: Long,
     val requestedPermissions: List<String>,
     val permissionAssessments: List<PermissionAssessment>,
     val accessibilityServiceEnabled: Boolean?,
@@ -79,6 +83,7 @@ class InstalledAppScanner(private val context: Context) {
             }
             val signerHashes = currentSigners.map(::sha256).distinct().sorted()
             val historyHashes = history.map(::sha256).distinct()
+            val installSource = readInstallSource(pm, info.packageName)
             InstalledApp(
                 label = runCatching { pm.getApplicationLabel(appInfo).toString() }.getOrDefault(info.packageName),
                 packageName = info.packageName,
@@ -87,6 +92,10 @@ class InstalledAppScanner(private val context: Context) {
                 signerCertificatesSha256 = signerHashes,
                 signerMetadataAvailable = signerHashes.isNotEmpty(),
                 signerHistorySha256 = historyHashes,
+                installingPackageName = installSource.first,
+                initiatingPackageName = installSource.second,
+                firstInstallTime = info.firstInstallTime,
+                lastUpdateTime = info.lastUpdateTime,
                 requestedPermissions = permissions,
                 permissionAssessments = assessments,
                 accessibilityServiceEnabled = accessibilityServicePackages?.contains(info.packageName),
@@ -96,6 +105,19 @@ class InstalledAppScanner(private val context: Context) {
                 )
             )
         }.sortedWith(compareByDescending<InstalledApp> { it.risk.score }.thenBy { it.label.lowercase() })
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readInstallSource(pm: PackageManager, packageName: String): Pair<String?, String?> {
+        return if (Build.VERSION.SDK_INT >= 30) {
+            runCatching {
+                val source = pm.getInstallSourceInfo(packageName)
+                source.installingPackageName to source.initiatingPackageName
+            }.getOrDefault(null to null)
+        } else {
+            runCatching { pm.getInstallerPackageName(packageName) to null }
+                .getOrDefault(null to null)
+        }
     }
 
     @Suppress("DEPRECATION")
