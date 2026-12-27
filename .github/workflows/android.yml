@@ -30,7 +30,7 @@ jobs:
       - name: Configure Git's initial branch name
         run: git config --global init.defaultBranch main
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Verify all workflow actions use immutable commit SHAs
         shell: bash
         run: |
@@ -56,7 +56,7 @@ jobs:
           print("All third-party and first-party workflow actions are pinned to immutable commit SHAs.")
           PY
       - name: Set up JDK 17
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
@@ -71,7 +71,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          gradle-version: '9.9.3'
+          gradle-version: '9.9.4'
           cache-provider: basic
       - name: Run tests, lint and all build variants
         run: |
@@ -147,7 +147,7 @@ jobs:
           )
           PY
       - name: Upload resolved Android runtime dependency SBOM
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shieldguard-sbom.cdx.json
           path: shieldguard-sbom.cdx.json
@@ -186,7 +186,7 @@ jobs:
           fi
       - name: Upload lint diagnostics when validation fails
         if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ShieldGuard-lint-diagnostics
           retention-days: 3
@@ -197,7 +197,7 @@ jobs:
             app/build/reports/lint-results-*.xml
       - name: Upload connected Android test diagnostics when validation fails
         if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ShieldGuard-android-test-diagnostics
           retention-days: 3
@@ -207,7 +207,7 @@ jobs:
             app/build/outputs/androidTest-results/**
             app/build/outputs/logs/**
       - name: Upload APKs and test reports
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ShieldGuard-0.1.0-debug-and-release-apks
           retention-days: 7
