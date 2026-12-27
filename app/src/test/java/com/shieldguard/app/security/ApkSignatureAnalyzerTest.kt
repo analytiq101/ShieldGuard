@@ -3,6 +3,7 @@ package com.shieldguard.app.security
 import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ApkSignatureAnalyzerTest {
@@ -27,9 +28,27 @@ class ApkSignatureAnalyzerTest {
         }
     }
 
+    @Test
+    fun rejectsFilesAboveConfiguredSizeLimitBeforeVerification() {
+        val file = File.createTempFile("shieldguard-oversized-", ".apk")
+        try {
+            file.writeBytes(ByteArray(16))
+            val report = ApkSignatureAnalyzer(maxFileBytes = 8L).analyze(file)
+            assertFalse(report.verified)
+            assertTrue(report.error!!.contains("size limit"))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun rejectsNonPositiveConfiguredSizeLimit() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            ApkSignatureAnalyzer(maxFileBytes = 0L)
+        }
+    }
+
     private fun assertTrueFailureHasExplanation(report: ApkSignatureReport) {
-        org.junit.Assert.assertTrue(
-            report.error != null || report.errors.isNotEmpty()
-        )
+        assertTrue(report.error != null || report.errors.isNotEmpty())
     }
 }

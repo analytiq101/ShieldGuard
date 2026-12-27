@@ -17,13 +17,28 @@ data class ApkSignatureReport(
  * Cryptographically verifies APK signing schemes using Google's apksig verifier.
  * A valid signature authenticates file integrity relative to the signer key; it
  * does not establish that the publisher is reputable or that the app is benign.
+ *
+ * Input size is bounded before invoking the verifier so a selected oversized file
+ * cannot cause unbounded archive-processing work.
  */
-class ApkSignatureAnalyzer {
+class ApkSignatureAnalyzer(
+    private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
+) {
+    init {
+        require(maxFileBytes > 0L) { "Maximum APK size must be positive." }
+    }
+
     fun analyze(apk: File): ApkSignatureReport {
         if (!apk.isFile || !apk.canRead() || apk.length() <= 0L) {
             return ApkSignatureReport(
                 verified = false,
                 error = "APK file is missing, empty, or unreadable."
+            )
+        }
+        if (apk.length() > maxFileBytes) {
+            return ApkSignatureReport(
+                verified = false,
+                error = "APK exceeds the configured signature-verification size limit."
             )
         }
         return try {
@@ -67,5 +82,9 @@ class ApkSignatureAnalyzer {
 
     private companion object {
         const val MAX_ISSUES = 20
+    }
+
+    companion object {
+        const val DEFAULT_MAX_FILE_BYTES = 512L * 1024L * 1024L
     }
 }
