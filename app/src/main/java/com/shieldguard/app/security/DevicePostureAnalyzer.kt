@@ -69,6 +69,7 @@ object DevicePostureAnalyzer {
     
             val findings = buildList {
                 when (secureLock) {
+                    true -> Unit
                     false -> add("No secure screen lock is configured. Set a PIN, password, or supported biometric-backed lock in Android Settings.")
                     null -> add("Screen-lock status could not be read.")
                 }
