@@ -5,6 +5,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppRiskAnalyzerTest {
+    @Test fun enabledAccessibilityServiceAddsReviewIndicatorButIsNotMalwareVerdict() {
+        val result = AppRiskAnalyzer.analyzeAssessments(emptyList(), accessibilityServiceEnabled = true)
+        assertEquals(RiskLevel.LOW, result.level)
+        assertEquals(15, result.score)
+        assertTrue(result.indicators.any { it.contains("accessibility service", ignoreCase = true) })
+    }
+
+    @Test fun disabledAccessibilityServiceDoesNotChangeRisk() {
+        val result = AppRiskAnalyzer.analyzeAssessments(emptyList(), accessibilityServiceEnabled = false)
+        assertEquals(0, result.score)
+        assertTrue(result.indicators.isEmpty())
+    }
+
+    @Test fun unavailableAccessibilityServiceStatusDoesNotInventFinding() {
+        val result = AppRiskAnalyzer.analyzeAssessments(emptyList(), accessibilityServiceEnabled = null)
+        assertEquals(0, result.score)
+        assertTrue(result.indicators.isEmpty())
+    }
+
     @Test fun noSensitivePermissionsIsLow() {
         val result = AppRiskAnalyzer.analyze(listOf("android.permission.INTERNET"))
         assertEquals(RiskLevel.LOW, result.level)

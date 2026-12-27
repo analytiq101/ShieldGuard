@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.view.accessibility.AccessibilityManager
+import android.accessibilityservice.AccessibilityServiceInfo
 import java.security.MessageDigest
 
 data class InstalledApp(
@@ -17,6 +19,7 @@ data class InstalledApp(
     val signerHistorySha256: List<String>,
     val requestedPermissions: List<String>,
     val permissionAssessments: List<PermissionAssessment>,
+    val accessibilityServiceEnabled: Boolean?,
     val risk: AppRisk
 )
 
@@ -35,6 +38,13 @@ class InstalledAppScanner(private val context: Context) {
             pm.getInstalledPackages(flags)
         }
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
+        val accessibilityServicePackages: Set<String>? = runCatching {
+            val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+                ?: return@runCatching null
+            manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .mapNotNull { it.resolveInfo?.serviceInfo?.packageName }
+                .toSet()
+        }.getOrNull()
 
         return packages.mapNotNull { info ->
             val appInfo = info.applicationInfo ?: return@mapNotNull null
@@ -78,7 +88,11 @@ class InstalledAppScanner(private val context: Context) {
                 signerHistorySha256 = historyHashes,
                 requestedPermissions = permissions,
                 permissionAssessments = assessments,
-                risk = AppRiskAnalyzer.analyzeAssessments(assessments)
+                accessibilityServiceEnabled = accessibilityServicePackages?.contains(info.packageName),
+                risk = AppRiskAnalyzer.analyzeAssessments(
+                    assessments,
+                    accessibilityServicePackages?.contains(info.packageName)
+                )
             )
         }.sortedWith(compareByDescending<InstalledApp> { it.risk.score }.thenBy { it.label.lowercase() })
     }

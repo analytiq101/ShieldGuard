@@ -31,6 +31,10 @@ class InstalledAppScannerInstrumentedTest {
             "Every current signer fingerprint must be SHA-256.",
             ownApp?.signerCertificatesSha256.orEmpty().all { it.matches(Regex("[0-9A-F]{64}")) }
         )
+        assertNotNull(
+            "Accessibility-service inventory status must be available on the test device.",
+            ownApp?.accessibilityServiceEnabled
+        )
         assertTrue(
             "Every signing-history fingerprint must be SHA-256.",
             ownApp?.signerHistorySha256.orEmpty().all { it.matches(Regex("[0-9A-F]{64}")) }

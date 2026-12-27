@@ -423,7 +423,15 @@ private fun AppResultCard(app: InstalledApp) {
             }
             Text(app.packageName, style = MaterialTheme.typography.bodySmall)
             Text("Version: " + app.versionName + " • " + (if (app.isSystemApp) "System" else "User") + " app")
-            Text("Sensitive permission indicators: " + app.risk.indicators.size)
+            Text("Sensitive permission and capability indicators: " + app.risk.indicators.size)
+            Text(
+                when (app.accessibilityServiceEnabled) {
+                    true -> "Enabled accessibility service: review required (not a malware verdict)"
+                    false -> "Enabled accessibility service: none detected"
+                    null -> "Enabled accessibility service: status unavailable"
+                },
+                style = MaterialTheme.typography.bodySmall
+            )
             app.risk.indicators.take(4).forEach {
                 Text("• " + it, style = MaterialTheme.typography.bodySmall)
             }
