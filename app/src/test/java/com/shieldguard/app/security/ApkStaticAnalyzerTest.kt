@@ -107,7 +107,7 @@ class ApkStaticAnalyzerTest {
         )
         try {
             val report = ApkStaticAnalyzer().analyze(file)
-            assertTrue(report.findings.any { it.title == "Unusual or duplicate archive entries" })
+            assertTrue(report.findings.any { it.title == "Executable-like archive entries" })
         } finally { file.delete() }
     }
 

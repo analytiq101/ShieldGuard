@@ -45,8 +45,9 @@ class InstalledAppScanner(private val context: Context) {
                 .toSet()
         }.getOrNull()
 
-        return packages.mapNotNull { info ->
-            val appInfo = info.applicationInfo ?: return@mapNotNull null
+        // Partial inventories must fail rather than silently omit packages.
+        return packages.map { info ->
+            val appInfo = info.applicationInfo ?: throw IllegalStateException("Installed-app scan incomplete: Android returned no application metadata.")
             val permissions = info.requestedPermissions.orEmpty().toList()
             val permissionFlags = info.requestedPermissionsFlags
             val assessments = permissions.mapIndexedNotNull { index, permission ->
