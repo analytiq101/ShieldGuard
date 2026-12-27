@@ -74,7 +74,9 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
             findings += FileSafetyFinding(FileFindingSeverity.REVIEW, "Executable content detected",
                 "The file signature identifies $detected content, regardless of its filename. Do not run or install it unless expected and trusted.")
         }
-        if (detected == "HTML document" || detected == "SVG document" || detected == "Script file") {
+        if (detected == "HTML document" || detected == "SVG document" || detected == "Script file" ||
+            detected == "WebAssembly module"
+        ) {
             findings += FileSafetyFinding(FileFindingSeverity.REVIEW, "Active web or script content",
                 "$detected content can contain executable instructions or redirects when opened by a capable application. Review its source before opening.")
         }
@@ -89,6 +91,10 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
         ) {
             findings += FileSafetyFinding(FileFindingSeverity.HIGH, "Potentially disguised double extension",
                 "The filename combines a familiar document or media extension with an executable/package extension.")
+        }
+        if (detected == "OLE compound document" || detected == "RTF document") {
+            findings += FileSafetyFinding(FileFindingSeverity.REVIEW, "Legacy document container",
+                "This format can carry embedded objects or active content. The document was not opened or deeply parsed.")
         }
         if (detected in ARCHIVE_TYPES) {
             findings += FileSafetyFinding(FileFindingSeverity.INFO, "Archive contents not expanded",
@@ -116,11 +122,22 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
             bytes.size >= values.size && values.indices.all { (bytes[it].toInt() and 0xff) == values[it] }
         fun ascii(offset: Int, value: String): Boolean =
             bytes.size >= offset + value.length && value.indices.all { bytes[offset + it].toInt().toChar() == value[it] }
+        fun hasPortableExecutableSignature(): Boolean {
+            if (bytes.size < 64) return false
+            val offset = (bytes[0x3c].toInt() and 0xff) or
+                ((bytes[0x3d].toInt() and 0xff) shl 8) or
+                ((bytes[0x3e].toInt() and 0xff) shl 16) or
+                ((bytes[0x3f].toInt() and 0xff) shl 24)
+            return offset >= 64 && offset <= bytes.size - 4 &&
+                bytes[offset] == 0x50.toByte() && bytes[offset + 1] == 0x45.toByte() &&
+                bytes[offset + 2] == 0.toByte() && bytes[offset + 3] == 0.toByte()
+        }
         val textPrefix = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
         val normalizedPrefix = textPrefix.lowercase(Locale.ROOT)
         return when {
             starts(0x7f, 0x45, 0x4c, 0x46) -> "ELF executable"
-            starts(0x4d, 0x5a) -> "Windows executable"
+            starts(0x4d, 0x5a) && hasPortableExecutableSignature() -> "Windows executable"
+            starts(0x4d, 0x5a) -> "MZ executable header (PE signature not verified)"
             ascii(0, "dex\n") -> "Dalvik executable"
             starts(0x50, 0x4b, 0x03, 0x04) || starts(0x50, 0x4b, 0x05, 0x06) ||
                 starts(0x50, 0x4b, 0x07, 0x08) -> "ZIP archive"
@@ -133,6 +150,9 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
             starts(0x1f, 0x8b) -> "GZIP archive"
             ascii(0, "Rar!") -> "RAR archive"
             starts(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c) -> "7-Zip archive"
+            starts(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1) -> "OLE compound document"
+            ascii(0, "SQLite format 3\u0000") -> "SQLite database"
+            starts(0x00, 0x61, 0x73, 0x6d) -> "WebAssembly module"
             normalizedPrefix.startsWith("{\\rtf") -> "RTF document"
             normalizedPrefix.startsWith("<!doctype html") || normalizedPrefix.startsWith("<html") -> "HTML document"
             normalizedPrefix.startsWith("<svg") ||
@@ -146,7 +166,10 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
         const val DEFAULT_MAX_FILE_BYTES = 128L * 1024L * 1024L
         private const val BUFFER_BYTES = 16 * 1024
         private const val PREFIX_BYTES = 4096
-        private val EXECUTABLE_TYPES = setOf("ELF executable", "Windows executable", "Dalvik executable", "Script file")
+        private val EXECUTABLE_TYPES = setOf(
+            "ELF executable", "Windows executable", "MZ executable header (PE signature not verified)",
+            "Dalvik executable", "Script file", "WebAssembly module"
+        )
         private val ARCHIVE_TYPES = setOf("ZIP archive", "GZIP archive", "RAR archive", "7-Zip archive")
         private val EXECUTABLE_EXTENSIONS = setOf("apk", "dex", "jar", "exe", "dll", "so", "elf", "bin", "sh", "bash", "bat", "cmd", "ps1", "msi", "scr", "com", "vbs")
         private val DISGUISE_EXTENSIONS = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "mp4", "mp3", "txt")
@@ -156,8 +179,10 @@ class FileSafetyAnalyzer(private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES
             "apk" to "ZIP archive", "zip" to "ZIP archive", "jar" to "ZIP archive",
             "docx" to "ZIP archive", "xlsx" to "ZIP archive", "pptx" to "ZIP archive",
             "exe" to "Windows executable", "dll" to "Windows executable", "so" to "ELF executable",
+            "doc" to "OLE compound document", "xls" to "OLE compound document", "ppt" to "OLE compound document",
+            "msi" to "OLE compound document", "db" to "SQLite database", "sqlite" to "SQLite database",
             "dex" to "Dalvik executable", "html" to "HTML document", "htm" to "HTML document",
-            "svg" to "SVG document", "gz" to "GZIP archive", "rar" to "RAR archive", "7z" to "7-Zip archive"
+            "svg" to "SVG document", "wasm" to "WebAssembly module", "gz" to "GZIP archive", "rar" to "RAR archive", "7z" to "7-Zip archive"
         )
     }
 }

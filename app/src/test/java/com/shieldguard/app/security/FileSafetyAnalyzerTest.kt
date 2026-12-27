@@ -36,6 +36,41 @@ class FileSafetyAnalyzerTest {
         assertTrue(report.findings.any { it.title == "Executable content detected" })
     }
 
+    @Test fun verifiesPortableExecutableSignatureInsteadOfTrustingMzAlone() {
+        val validPe = ByteArray(68)
+        validPe[0] = 0x4d
+        validPe[1] = 0x5a
+        validPe[0x3c] = 64
+        validPe[64] = 0x50
+        validPe[65] = 0x45
+        val verified = FileSafetyAnalyzer().analyze(ByteArrayInputStream(validPe), "program.exe")
+        assertEquals("Windows executable", verified.detectedType)
+
+        val mzOnly = FileSafetyAnalyzer().analyze(
+            ByteArrayInputStream(byteArrayOf(0x4d, 0x5a, 1, 2)), "document.pdf"
+        )
+        assertEquals("MZ executable header (PE signature not verified)", mzOnly.detectedType)
+        assertTrue(mzOnly.findings.any { it.title == "Executable content detected" })
+    }
+
+    @Test fun recognizesLegacyOfficeDatabaseAndWebAssemblySignatures() {
+        val ole = FileSafetyAnalyzer().analyze(
+            ByteArrayInputStream(byteArrayOf(0xd0.toByte(), 0xcf.toByte(), 0x11, 0xe0.toByte(), 0xa1.toByte(), 0xb1.toByte(), 0x1a, 0xe1.toByte())),
+            "old-document.doc"
+        )
+        val database = FileSafetyAnalyzer().analyze(
+            ByteArrayInputStream("SQLite format 3\u0000".toByteArray()), "records.sqlite"
+        )
+        val wasm = FileSafetyAnalyzer().analyze(
+            ByteArrayInputStream(byteArrayOf(0x00, 0x61, 0x73, 0x6d)), "module.wasm"
+        )
+        assertEquals("OLE compound document", ole.detectedType)
+        assertTrue(ole.findings.any { it.title == "Legacy document container" })
+        assertEquals("SQLite database", database.detectedType)
+        assertEquals("WebAssembly module", wasm.detectedType)
+        assertTrue(wasm.findings.any { it.title == "Active web or script content" })
+    }
+
     @Test fun flagsHtmlAndSvgAsActiveContent() {
         val html = FileSafetyAnalyzer().analyze(ByteArrayInputStream("<!doctype html><script>x</script>".toByteArray()), "page.html")
         val svg = FileSafetyAnalyzer().analyze(ByteArrayInputStream("<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg'/>".toByteArray()), "image.svg")
