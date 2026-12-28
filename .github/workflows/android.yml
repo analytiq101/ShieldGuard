@@ -71,7 +71,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          gradle-version: '9.9.3'
+          gradle-version: '9.8.1'
           cache-provider: basic
       - name: Run tests, lint and all build variants
         run: |
