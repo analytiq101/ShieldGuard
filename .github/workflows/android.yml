@@ -180,8 +180,14 @@ jobs:
               exit 1
             fi
           done
-          if grep -R -E 'android.permission.BIND_VPN_SERVICE|android.permission.BIND_ACCESSIBILITY_SERVICE|android.net.VpnService|AccessibilityService' app/src/*/AndroidManifest.xml; then
-            echo "ERROR: VPN or Accessibility service declaration is not allowed in MalwareMoat."
+          if grep -R -E 'android.permission.BIND_VPN_SERVICE|android.permission.BIND_ACCESSIBILITY_SERVICE|android.net.VpnService|AccessibilityService' app/src/main/AndroidManifest.xml app/src/offline/AndroidManifest.xml; then
+            echo "ERROR: Offline or shared manifests must not declare VPN or Accessibility services."
+            exit 1
+          fi
+          grep -q 'android.permission.BIND_VPN_SERVICE' app/src/hybrid/AndroidManifest.xml
+          grep -q 'android:name=".AdBlockVpnService"' app/src/hybrid/AndroidManifest.xml
+          if grep -q 'android.permission.BIND_ACCESSIBILITY_SERVICE\|AccessibilityService' app/src/hybrid/AndroidManifest.xml; then
+            echo "ERROR: MalwareMoat must not use Accessibility-based ad blocking."
             exit 1
           fi
       - name: Upload lint diagnostics when validation fails

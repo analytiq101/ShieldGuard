@@ -3,4 +3,21 @@
 
     <!-- Only the hybrid flavor can fetch signed threat-feed updates. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- User-started local DNS ad-blocking VPN; no remote VPN server. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <application>
+        <service
+            android:name=".AdBlockVpnService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-requested local DNS filtering for ad and tracker domain blocking." />
+        </service>
+    </application>
 </manifest>
