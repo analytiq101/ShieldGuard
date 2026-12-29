@@ -18,6 +18,7 @@ Privacy-first Android security toolkit with offline-first, on-device analysis.
 - Independent cryptographic APK signing verification with verified signing schemes, signer SHA-256 fingerprints, and a cross-check against Android's package-parser signer metadata.
 - Local URL heuristics for malformed addresses, deceptive URL structures, IP literals, IDNs, private/local hosts, unusual ports, and other review signals.
 - ECDSA-signed threat-feed verification and domain matching are implemented as a library module, but no production trust key or feed endpoint is configured. The local DNS blocker currently uses a small built-in first-party domain rule set; automatic ad-list updates are not configured.
+- Per-app and per-game exceptions for the local DNS-filter VPN. Users can search installed packages and exempt selected apps; Android routes excluded apps outside this VPN. Exception choices are stored locally and apply after the VPN is restarted. These exceptions do not disable MalwareMoat's URL analysis or installed-app scanner.
 
 ## Important limitations
 - APK inspection does not execute code, fully reverse engineer DEX/native code, or produce a malware verdict. Cryptographic signature verification establishes integrity under the signing key, not publisher identity or app safety; signer metadata disagreement is flagged for review.
