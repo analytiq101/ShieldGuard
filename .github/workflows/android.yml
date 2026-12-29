@@ -108,7 +108,7 @@ jobs:
           disable-animations: true
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: gradle --no-daemon connectedOfflineDebugAndroidTest --stacktrace
+          script: gradle --no-daemon connectedOfflineDebugAndroidTest connectedHybridDebugAndroidTest --stacktrace
       - name: Generate resolved Android runtime dependency SBOM
         run: |
           set -euo pipefail
@@ -186,6 +186,24 @@ jobs:
           fi
           grep -q 'android.permission.BIND_VPN_SERVICE' app/src/hybrid/AndroidManifest.xml
           grep -q 'android:name=".AdBlockVpnService"' app/src/hybrid/AndroidManifest.xml
+          # Verify the built APK manifests, not only source-manifest declarations.
+          for APK in \
+            app/build/outputs/apk/offline/debug/app-offline-debug.apk \
+            app/build/outputs/apk/offline/release/app-offline-release-unsigned.apk; do
+            MANIFEST="$("$AAPT" dump xmltree "$APK" AndroidManifest.xml)"
+            if grep -q 'com.malwaremoat.app.AdBlockVpnService' <<<"$MANIFEST"; then
+              echo "ERROR: Offline APK unexpectedly contains the local VPN service: $APK"
+              exit 1
+            fi
+          done
+          for APK in \
+            app/build/outputs/apk/hybrid/debug/app-hybrid-debug.apk \
+            app/build/outputs/apk/hybrid/release/app-hybrid-release-unsigned.apk; do
+            MANIFEST="$("$AAPT" dump xmltree "$APK" AndroidManifest.xml)"
+            grep -q 'com.malwaremoat.app.AdBlockVpnService' <<<"$MANIFEST"
+            grep -q 'android.permission.BIND_VPN_SERVICE' <<<"$MANIFEST"
+            grep -q 'android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE' <<<"$MANIFEST"
+          done
           if grep -q 'android.permission.BIND_ACCESSIBILITY_SERVICE\|AccessibilityService' app/src/hybrid/AndroidManifest.xml; then
             echo "ERROR: MalwareMoat must not use Accessibility-based ad blocking."
             exit 1
@@ -228,6 +246,8 @@ jobs:
             app/build/outputs/apk/hybrid/release/*.apk
             app/build/reports/tests/testOfflineDebugUnitTest/**
             app/build/reports/tests/testHybridDebugUnitTest/**
+            app/build/reports/androidTests/connected/**
+            app/build/outputs/androidTest-results/**
             app/build/reports/lint-results-*.html
             offline-permissions-*.txt
             hybrid-permissions-*.txt
