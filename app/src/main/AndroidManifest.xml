@@ -9,6 +9,9 @@
         to Google Play's QUERY_ALL_PACKAGES declaration and user-data disclosure requirements.
         The scanner processes results on-device and does not upload the app inventory.
     -->
+    <!-- Required to inspect Android system Private DNS status for accurate filtering warnings. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
