@@ -55,7 +55,7 @@ as though it were complete.
 
 ## Resolver timeout and retry budget
 
-A single DNS lookup has a shared 6,000 ms monotonic end-to-end budget across both configured resolvers and any TCP fallback. Each UDP receive, TCP connect, and TCP read timeout is capped at 2,500 ms and further reduced to the time remaining in that shared budget. TCP response reads refresh their timeout before each read, preventing a slow-drip peer from restarting the full timeout for every chunk. If the budget expires, remaining resolver attempts are skipped and the VPN returns SERVFAIL.
+A single DNS lookup has a shared 6,000 ms monotonic end-to-end budget across both configured resolvers and any TCP fallback. Each UDP receive, TCP connect, and TCP read timeout is capped at 2,500 ms and further reduced to the time remaining in that shared budget. The two-byte TCP length prefix and response body refresh their timeout before every underlying read (including partial prefix reads), preventing a slow-drip peer from restarting the full timeout for every chunk. If the budget expires, remaining resolver attempts are skipped and the VPN returns SERVFAIL.
 
 A truncated UDP response, or one that fills the 4,096-byte receive buffer and may have been clipped, can trigger a protected TCP retry only while budget remains. The TCP response length is checked before allocation and the complete response is validated before forwarding. The deadline bounds socket waits, but cannot guarantee that all local scheduling, socket setup, or output work completes at an exact wall-clock instant. Physical-device testing is still needed to measure user-visible latency across real network transitions.
 
