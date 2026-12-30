@@ -6,7 +6,9 @@ MalwareMoat's hybrid build uses an Android local VPN interface to inspect DNS qu
 ## Aggressive built-in rules
 The first-party rule set targets known advertising and mediation hostnames used by mobile apps and games. Host matching is exact-or-subdomain suffix matching; it does not use substring matching. Rules are deliberately not added for broad content/CDN domains or general analytics domains.
 
-Appnext's developer documentation identifies `global.appnext.com` and `globalcdnapi.appnext.com` as ad-request API endpoints. These dedicated endpoints are included. The broad `appnext.com` zone and SDK-download host `dl.appnext.com` are intentionally not blocked to reduce collateral damage.
+The rule set stores parent zones when they already cover documented child endpoints. For example, the existing `vungle.com`, `unityads.unity3d.com`, `supersonicads.com`, `chartboost.com`, `adcolony.com`, `inner-active.mobi`, and `liftoff.io` rules already cover the observed child hosts beneath them. Listing those child hosts separately would not increase DNS coverage. This deduplication reduces misleading rule counts; it does not imply that every hostname beneath a parent zone is exclusively used for ads.
+
+Appnext's developer documentation identifies `global.appnext.com` and `globalcdnapi.appnext.com` as ad-request API endpoints. These dedicated endpoints and `ox.appnext.com` are included. The broad `appnext.com` zone and SDK-download host `dl.appnext.com` are intentionally not blocked to reduce collateral damage.
 
 References:
 - https://developers.appnext.com/docs/appnext-vast-api
