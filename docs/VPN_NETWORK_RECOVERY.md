@@ -40,3 +40,14 @@ Run these checks on a physical device after installing a CI-built hybrid APK. Th
 9. Test a game with filtering enabled, then add an exception if gameplay, sign-in, rewards, or video playback breaks. Toggle filtering off/on to apply the exception and verify that app's normal connectivity returns.
 
 Record Android version, device model, active network transition, whether the first lookup failed, whether later lookups recovered, and the exact UI status. Do not interpret one successful lookup as proof that every OEM handover path is reliable.
+
+
+## Oversized upstream UDP response handling
+
+The upstream UDP receive buffer is capped at 4,096 bytes. A datagram that fills
+that buffer is treated as potentially clipped even if the upstream response
+does not set DNS's truncation (TC) flag. MalwareMoat validates the transaction
+ID, response flags, and exact question before retrying over protected DNS-over-
+TCP. The TCP response length is bounded before allocation and the complete
+response is validated again. This avoids forwarding a buffer-clipped UDP answer
+as though it were complete.
