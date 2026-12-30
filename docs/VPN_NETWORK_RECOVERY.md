@@ -55,9 +55,9 @@ as though it were complete.
 
 ## Resolver timeout and retry budget
 
-Each configured resolver attempt uses a 2,500 ms UDP receive timeout. A response that is valid and complete is forwarded immediately. A response that is truncated, or fills the 4,096-byte UDP receive buffer and may therefore have been clipped, triggers a protected TCP retry. TCP connect and read each have their own 2,500 ms timeout, and the response length is checked before allocating its body. If a resolver attempt fails, the worker proceeds to the next configured resolver; if none succeeds, it returns SERVFAIL.
+A single DNS lookup has a shared 6,000 ms monotonic end-to-end budget across both configured resolvers and any TCP fallback. Each UDP receive, TCP connect, and TCP read timeout is capped at 2,500 ms and further reduced to the time remaining in that shared budget. TCP response reads refresh their timeout before each read, preventing a slow-drip peer from restarting the full timeout for every chunk. If the budget expires, remaining resolver attempts are skipped and the VPN returns SERVFAIL.
 
-These are per-operation socket timeouts, not a strict end-to-end deadline. A network transition or slow resolver can therefore make a single lookup take longer than one timeout interval. This is a deliberate bounded-retry strategy rather than a guarantee of uninterrupted lookups during handover. The current two-resolver configuration can make multiple bounded attempts before SERVFAIL; physical-device testing is still needed to measure user-visible latency across real network transitions.
+A truncated UDP response, or one that fills the 4,096-byte receive buffer and may have been clipped, can trigger a protected TCP retry only while budget remains. The TCP response length is checked before allocation and the complete response is validated before forwarding. The deadline bounds socket waits, but cannot guarantee that all local scheduling, socket setup, or output work completes at an exact wall-clock instant. Physical-device testing is still needed to measure user-visible latency across real network transitions.
 
 
 ## Protected-socket failure handling
