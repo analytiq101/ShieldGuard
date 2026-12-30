@@ -270,7 +270,7 @@ jobs:
   cleanup-old-artifacts:
     name: Keep only the latest complete branch artifacts
     needs: [build-test, osv-scan]
-    if: needs.build-test.result == 'success' && needs.osv-scan.result == 'success'
+    if: github.event_name != 'pull_request' && needs.build-test.result == 'success' && needs.osv-scan.result == 'success'
     runs-on: ubuntu-26.04
     permissions:
       actions: write
