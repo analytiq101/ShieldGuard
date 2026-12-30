@@ -23,3 +23,20 @@ Instrumentation tests cover corrupted preference types, durable add/remove behav
 ## Validation still required
 
 CI can verify compilation, unit tests, and emulator instrumentation, but it cannot establish real-device handover behavior across OEM network stacks. A device test should switch between Wi-Fi and cellular while DNS filtering is enabled, then confirm new lookups recover. Android may briefly fail a lookup during the handover. VPN coexistence remains unavailable because Android allows only one active VPN service per user/profile.
+
+
+## Device recovery validation checklist
+
+Run these checks on a physical device after installing a CI-built hybrid APK. They are deliberately separate from emulator/unit-test claims:
+
+1. Enable MalwareMoat DNS filtering and confirm Android shows its ongoing VPN notification.
+2. Open a few ordinary sites and apps; confirm normal non-DNS traffic still works.
+3. While filtering is active, switch from Wi-Fi to cellular, then perform fresh DNS lookups. A lookup in the transition window may fail; subsequent lookups should recover.
+4. Repeat cellular-to-Wi-Fi and, if available, switch between Wi-Fi networks.
+5. Toggle airplane mode on and off, wait for connectivity to return, then verify fresh lookups.
+6. Stop filtering from MalwareMoat and confirm the notification disappears and the UI reports protection off.
+7. Revoke MalwareMoat's VPN permission from Android settings (or start another VPN) and confirm MalwareMoat does not continue showing an active state.
+8. Restart the app after an unexpected service stop and verify the user can explicitly enable filtering again.
+9. Test a game with filtering enabled, then add an exception if gameplay, sign-in, rewards, or video playback breaks. Toggle filtering off/on to apply the exception and verify that app's normal connectivity returns.
+
+Record Android version, device model, active network transition, whether the first lookup failed, whether later lookups recovered, and the exact UI status. Do not interpret one successful lookup as proof that every OEM handover path is reliable.
