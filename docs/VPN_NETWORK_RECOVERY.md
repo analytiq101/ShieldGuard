@@ -51,3 +51,10 @@ ID, response flags, and exact question before retrying over protected DNS-over-
 TCP. The TCP response length is bounded before allocation and the complete
 response is validated again. This avoids forwarding a buffer-clipped UDP answer
 as though it were complete.
+
+
+## Resolver timeout and retry budget
+
+Each configured resolver attempt uses a 2,500 ms UDP receive timeout. A response that is valid and complete is forwarded immediately. A response that is truncated, or fills the 4,096-byte UDP receive buffer and may therefore have been clipped, triggers a protected TCP retry. TCP connect and read each have their own 2,500 ms timeout, and the response length is checked before allocating its body. If a resolver attempt fails, the worker proceeds to the next configured resolver; if none succeeds, it returns SERVFAIL.
+
+These are per-operation socket timeouts, not a strict end-to-end deadline. A network transition or slow resolver can therefore make a single lookup take longer than one timeout interval. This is a deliberate bounded-retry strategy rather than a guarantee of uninterrupted lookups during handover. The current two-resolver configuration can make multiple bounded attempts before SERVFAIL; physical-device testing is still needed to measure user-visible latency across real network transitions.
