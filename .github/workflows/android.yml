@@ -232,18 +232,24 @@ jobs:
             app/build/reports/androidTests/connected/**
             app/build/outputs/androidTest-results/**
             app/build/outputs/logs/**
-      - name: Upload APKs and test reports
+      - name: Upload installable debug APKs only
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: MalwareMoat-0.1.0-debug-and-release-apks
+          name: MalwareMoat-APKs
           retention-days: 7
           if-no-files-found: error
           path: |
-            app/build/outputs/apk/offline/debug/*.apk
-            app/build/outputs/apk/hybrid/debug/*.apk
-            app/build/outputs/apk/offline/release/*.apk
-            app/build/outputs/apk/hybrid/release/*.apk
+            app/build/outputs/apk/offline/debug/app-offline-debug.apk
+            app/build/outputs/apk/hybrid/debug/app-hybrid-debug.apk
+      - name: Upload CI reports separately
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MalwareMoat-CI-Reports
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
             app/build/reports/tests/testOfflineDebugUnitTest/**
             app/build/reports/tests/testHybridDebugUnitTest/**
             app/build/reports/androidTests/connected/**
